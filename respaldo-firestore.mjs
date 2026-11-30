@@ -99,7 +99,7 @@ function leerClave() {
   let txt;
   try { txt = execFileSync('security', ['find-generic-password', '-s', 'garage-firestore', '-a', process.env.USER, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
   catch {
-    console.error('Falta la clave en el Llavero. Guardala con: security add-generic-password -U -s garage-firestore -a "$USER" -w "$(cat RUTA_DEL_JSON)" (y borrá el archivo descargado).');
+    console.error('Falta la clave en el Llavero. Guardala con: security add-generic-password -U -s garage-firestore -a "$USER" -w "$(tr -d "\\n" < RUTA_DEL_JSON)" (y borrá el archivo descargado).');
     process.exit(2);
   }
   return JSON.parse(txt);

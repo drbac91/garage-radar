@@ -94,10 +94,10 @@ Pie de página → **Exportar Copia de Seguridad (JSON)** descarga `autolog-back
 Una vez por día (12:45) la Mac baja todo `users/**` a `respaldos/garage-AAAA-MM-DD-HHMM.json` (solo lectura, 30 copias, carpeta fuera de git). Pasos, una sola vez:
 
 1. En la consola de Google Cloud del proyecto, creá una cuenta de servicio con el rol **Cloud Datastore Viewer** (solo lectura) y bajá su clave JSON.
-2. Guardala en el Llavero: `security add-generic-password -U -s garage-firestore -a "$USER" -w "$(cat RUTA_DEL_JSON)"`
+2. Guardala en el Llavero: `security add-generic-password -U -s garage-firestore -a "$USER" -w "$(tr -d '\n' < RUTA_DEL_JSON)"`
 3. **Borrá el archivo descargado.**
 4. Corré una vez a mano `node respaldo-firestore.mjs` y mirá que imprima los conteos.
-5. Activá el agente: `sh instalar-respaldo-automatico.sh` (registro en `~/Library/Logs/garage-respaldo.log`; avisa si falla 3 veces seguidas).
+5. Activá el agente: `zsh instalar-respaldo-automatico.sh` (registro en `~/Library/Logs/garage-respaldo.log`; avisa si falla 3 veces seguidas).
 
 ## Probar sin Firebase
 
