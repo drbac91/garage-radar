@@ -1105,6 +1105,26 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Finanzas: editar un gasto en pleno envío no pierde otro evento de la cola', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const r = await page.evaluate(async () => {
+        const g = window.__garage, enviados = [], d = { id: 'abc123', fecha: '2026-11-17T10:00:00', categoria: 'OTROS', tipo: 'Peaje', descripcion: '', monto: 1500, cuenta: 'Efectivo', cuotas: 1, odometro: null };
+        g.fzQueue(g.fzEvent('gasto', d)); g.fzQueue(g.fzEvent('gasto', { ...d, id: 'otro99' }));
+        localStorage.setItem('gr_fz_link', JSON.stringify({ url: 'https://buzon.example', k: g.b64u(new Uint8Array(32).fill(7)), token: 'T'.repeat(40) }));
+        const fake = async (url, o = {}) => {
+          if (o.method !== 'POST') return { ok: true, status: 200, json: async () => [] };
+          const id = JSON.parse(o.body).id; enviados.push(id);
+          if (enviados.length === 1) g.fzCambio('gasto', { ...d, descripcion: 'Autopista' });   // edita mientras el alta viaja
+          return { ok: true, status: 200 };
+        };
+        await g.flushOutbox(fake);
+        return [enviados.slice(0, 2), enviados.length, /^gr-[A-Za-z0-9_-]{22}$/.test(enviados[2] || ''), JSON.parse(localStorage.getItem('gr_fz_outbox'))];
+      });
+      eq(r, [['gr-abc123', 'gr-otro99'], 3, true, []], 'salen las dos altas y después la corrección');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();

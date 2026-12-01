@@ -1019,7 +1019,7 @@ function fzCambio(kind, d, borrar = false) {
   const gasto = fzId(d.id), sent = lsGet(FZ_SENT, {}), prev = sent[gasto];
   if (!prev) return '';
   const q = lsGet(FZ_OUT, []);
-  if (q.some(x => x.id === gasto)) {   // el alta todavía no salió: se rehace o se saca de la cola, sin corregir nada
+  if (gasto !== fzVuelo && q.some(x => x.id === gasto)) {   // el alta todavía no salió: se rehace o se saca de la cola, sin corregir nada
     delete sent[gasto]; lsSet(FZ_SENT, sent);
     lsSet(FZ_OUT, q.filter(x => x.id !== gasto && x.gasto !== gasto));
     if (!borrar) fzQueue(fzEvent(kind, d));
@@ -1040,7 +1040,7 @@ function fzCambio(kind, d, borrar = false) {
     ? 'Monto, cuenta y cuotas no se cambian desde acá: corregilos también en Finanzas.' : '';
 }
 const fzStatus = () => ({ link: lsGet(FZ_LINK, null), pend: lsGet(FZ_OUT, []).length, bad: lsGet(FZ_BAD, []), compl: lsGet('gr_fz_completar', []) });
-let fzBusy = false, fzError = '';
+let fzBusy = false, fzError = '', fzVuelo = null;   // fzVuelo: id que se está mandando ahora; cuenta como ya enviado
 // Manda la cola en orden. Reintenta solo lo transitorio (sin red, 5xx, 401, 507); un rechazo definitivo (400/403/409/413)
 // sale de la cola y queda en «rechazados» con su motivo. El id del evento hace seguro reenviar.
 async function flushOutbox(fetchFn = fetch) {
@@ -1049,7 +1049,7 @@ async function flushOutbox(fetchFn = fetch) {
   fzBusy = true; fzError = '';
   try {
     for (let q = lsGet(FZ_OUT, []); q.length; q = lsGet(FZ_OUT, [])) {
-      const ev = q[0];
+      const ev = q[0]; fzVuelo = ev.id;
       let r;
       try {
         const sobre = await cifrarSobre(deb64u(link.k), 'garage', new TextEncoder().encode(JSON.stringify(ev)), ev.id);
@@ -1062,7 +1062,7 @@ async function flushOutbox(fetchFn = fetch) {
       fzError = r.status === 401 ? 'Finanzas no reconoce el código de vinculación (¿se revocó?).' : r.status === 507 ? 'El buzón de Finanzas está lleno.' : `Finanzas respondió ${r.status}.`;
       break;
     }
-  } finally { fzBusy = false; }
+  } finally { fzBusy = false; fzVuelo = null; }
   await fzPull(fetchFn);
 }
 
