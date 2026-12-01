@@ -715,11 +715,8 @@ const daysUntil = iso => {
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000);
 };
 
-// Suma meses a una fecha ISO y devuelve YYYY-MM-DD.
-const addMonths = (iso, m) => {
-  const [y, mo, d] = datePart(iso).split('-').map(Number);
-  return new Date(Date.UTC(y, mo - 1 + m, d)).toISOString().slice(0, 10);
-};
+// Suma meses a una fecha ISO y devuelve YYYY-MM-DD; en meses cortos, el último día (31/01 + 1 → 28/02).
+const addMonths = (iso, m) => dueDate(ymAdd(datePart(iso).slice(0, 7), m), Number(datePart(iso).slice(8, 10)));
 
 // Número ingresado por el usuario: acepta "1.234,56", "13,48" o "13.48".
 function parseNum(s) {

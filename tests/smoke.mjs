@@ -1160,6 +1160,15 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Vencimientos: sumar meses a fin de mes no salta al mes siguiente', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await saveSettings(page, { ultimoPresionFecha: '2026-01-31', ultimoMatafuegoFecha: '2024-02-29', ultimoBateriaFecha: '2026-11-05' }); await settle(page);
+      const r = await page.evaluate(() => { const g = window.__garage, A = g.computeAlerts(g.derive()); return ['presion', 'matafuego', 'bateria'].map(id => A.find(a => a.id === id).datePart.iso); });
+      eq(r, ['2026-02-28', '2025-02-28', '2027-11-05'], 'último día del mes');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();
