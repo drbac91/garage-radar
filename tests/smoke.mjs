@@ -1251,6 +1251,25 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Carga: cambiar de combustible actualiza el precio sugerido y lo calculado con él, no lo escrito', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(async () => { const s = window.__garage.store, d = { fecha: '2026-11-01T10:00:00', odometro: 216000, volumen: 10, lleno: true, origen: 'manual' };
+        await s.save('refuels', { ...d, combustible: 'GNC', costoTotal: 7000, precioUnitario: 700 }); await s.save('refuels', { ...d, fecha: '2026-10-01T10:00:00', odometro: 215000, combustible: 'NAFTA', grado: 'Super', costoTotal: 15000, precioUnitario: 1500 }); }); await settle(page);
+      await goTab(page, 'cargas');
+      const vals = () => page.evaluate(() => ['vol', 'pu', 'costo'].map(k => document.querySelector('#fl-' + k).value));
+      const abrir = async () => { await page.locator('[data-action=new-refuel]').click(); await page.locator('#fl-form').waitFor(); await page.waitForTimeout(50); };
+      const cerrar = async () => { await page.locator('#fl-form [data-modal-close]').click(); await page.locator('#fl-form').waitFor({ state: 'detached' }); };
+      const nafta = () => page.locator('#fl-pill [data-fuel=NAFTA]').click();
+      await abrir(); await page.locator('#fl-vol').pressSequentially('10'); await nafta();
+      eq(await vals(), ['10', '1500', '15000'], 'cantidad escrita'); await cerrar();
+      await abrir(); await page.locator('#fl-costo').pressSequentially('3000'); await nafta();
+      eq(await vals(), ['2', '1500', '3000'], 'total escrito'); await cerrar();
+      await abrir(); await page.locator('#fl-vol').pressSequentially('10'); await page.locator('#fl-costo').fill('8000'); await nafta();
+      eq(await vals(), ['10', '800', '8000'], 'cantidad y total escritos'); await cerrar();
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('Contador destildado: el historial no lo reinicia, sobrevive al respaldo y se puede volver a tildar', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       await saveSettings(page, { ultimoAceiteKm: 200000, ultimoAceiteFecha: '2026-01-10' }); await settle(page); await goTab(page, 'gastos');

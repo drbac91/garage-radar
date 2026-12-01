@@ -2714,9 +2714,13 @@ const actions = {
   'fl-fuel': el => {   // combustible dentro del formulario de carga
     const f = el.dataset.fuel; if (f === state.ui.flFuel) return;
     state.ui.flFuel = f; state.ui.flPre = null;
-    const pu = $('#fl-pu');
-    if (pu.classList.contains('auto')) { pu.value = ''; pu.classList.remove('auto'); state.ui.flOrder = state.ui.flOrder.filter(k => k !== 'pu'); }
-    syncRefuelFuel();
+    // Se cambia solo el precio sugerido, y con él lo que salía de ese precio. Si escribiste cantidad y total, el precio sale de ellos: no se toca.
+    const escrito = k => $(FL[k]).value.trim() !== '' && !$(FL[k]).classList.contains('auto'), base = ['vol', 'costo'].filter(escrito);
+    if ($(FL.pu).classList.contains('auto') && base.length < 2) {
+      for (const k of Object.keys(FL)) if (!escrito(k)) { $(FL[k]).value = ''; $(FL[k]).classList.remove('auto'); state.ui.flOrder = state.ui.flOrder.filter(x => x !== k); }
+      syncRefuelFuel();
+      if (base.length) recalcRefuel(base[0]);
+    } else syncRefuelFuel();
   },
   'toggle-lleno': () => { state.ui.lleno = !state.ui.lleno; $('#fl-lleno').setAttribute('aria-checked', String(state.ui.lleno)); },
   'edit-refuel': el => { const r = state.refuels.find(x => x.id === el.dataset.id); if (r) openRefuelModal(r); },
