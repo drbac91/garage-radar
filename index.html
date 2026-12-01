@@ -1231,7 +1231,7 @@ function derive(win = state.ui.win) {
   }
   const mIdx = new Map(months.map((m, i) => [m.key, i]));
   state.refuels.forEach(r => { const i = mIdx.get(String(r.fecha).slice(0, 7)); if (i !== undefined) months[i].fuel += r.costoTotal || 0; });
-  ex.forEach(e => { const i = mIdx.get(String(e.fecha).slice(0, 7)); if (i !== undefined) months[i].other += e.monto || 0; });
+  exAll.forEach(e => { const i = mIdx.get(String(e.fecha).slice(0, 7)); if (i !== undefined) months[i].other += e.monto || 0; });
 
   return { win, parts, ipcMes, realTotal, cpkReal, nFuel: refW.length, nExp: ex.length, kmNow, kmMin, span, segs, segById, eff, mix, fuelTotal, otherTotal, cpk, catTotals, months };
 }

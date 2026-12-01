@@ -1150,6 +1150,16 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Gráfico mensual: 12 meses de combustible y de otros gastos con cualquier período', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const r = await page.evaluate(() => { const g = window.__garage;
+        g.state.expenses = [{ id: 'e', fecha: '2026-03-10T10:00:00', categoria: 'OTROS', monto: 700 }]; g.state.refuels = [{ id: 'r', fecha: '2026-03-10T10:00:00', odometro: 1, combustible: 'GNC', volumen: 1, costoTotal: 300 }];
+        return [3, 12, 0].map(w => { const m = g.derive(w).months.find(x => x.key === '2026-03'); return [m.fuel, m.other]; }); });
+      eq(r, [[300, 700], [300, 700], [300, 700]], 'el gráfico no depende del período elegido');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();
