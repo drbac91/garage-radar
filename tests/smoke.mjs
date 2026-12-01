@@ -1262,6 +1262,8 @@ async function main() {
       const nafta = () => page.locator('#fl-pill [data-fuel=NAFTA]').click();
       await abrir(); await page.locator('#fl-vol').pressSequentially('10'); await nafta();
       eq(await vals(), ['10', '1500', '15000'], 'cantidad escrita'); await cerrar();
+      await abrir(); await page.locator('#fl-vol').pressSequentially('10'); await page.locator('#fl-pu').fill(''); await nafta();
+      eq(await vals(), ['10', '1500', '15000'], 'precio vaciado a mano'); await cerrar();
       await abrir(); await page.locator('#fl-costo').pressSequentially('3000'); await nafta();
       eq(await vals(), ['2', '1500', '3000'], 'total escrito'); await cerrar();
       await abrir(); await page.locator('#fl-vol').pressSequentially('10'); await page.locator('#fl-costo').fill('8000'); await nafta();
@@ -1281,6 +1283,17 @@ async function main() {
       eq(await km(), [200000, null], 'destildado no avanza');
       eq(await page.evaluate(() => { const g = window.__garage, x = g.state.expenses, p = (g.state.expenses = [], g.buildJsonPlan(JSON.stringify({ app: 'garage-radar', version: 1, refuels: [], expenses: x }))); g.state.expenses = x; return p.expenses[0].noReinicia.includes('aceite'); }), true, 'el respaldo lo conserva');
       await page.evaluate(() => window.__garage.serviceCounters([{ tipo: 'Cambio de aceite', noReinicia: 'basura' }], {}));
+      // Editar el texto del Tipo no vuelve a tildar el contador; un tipo nuevo que sí lo reinicia, destildado, también se respeta.
+      const editar = async tipo => { await page.locator('[data-action=edit-expense]').first().click(); await page.locator('#gx-form').waitFor(); await page.locator('#gx-tipo').fill(tipo); };
+      const guardar = async () => { await page.locator('#gx-form button[type=submit]').click(); await page.locator('#gx-form').waitFor({ state: 'detached' }); await settle(page); };
+      await editar('Cambio de aceite y filtro de aceite'); await guardar();
+      eq(await km(), [200000, null], 'editar el texto no lo reinicia');
+      await editar('Lavadero'); await guardar(); await editar('Cambio de aceite');
+      for (const c of await page.locator('#gx-resets label:visible input').all()) await c.uncheck();
+      await guardar();
+      eq(await km(), [200000, null], 'tipo nuevo destildado al editar');
+      await editar('Cambio de aceite'); for (const c of await page.locator('#gx-resets label:visible input').all()) await c.check(); await guardar();
+      eq((await km())[0], 210000, 'tildarlo después sí lo reinicia');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });

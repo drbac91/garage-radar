@@ -1495,10 +1495,10 @@ function sugerirTipo(texto) {
   const q = norm(texto);
   if (q.length < 3) return [];
   const out = [], vistos = new Set();
-  const add = (label, cat) => { if (!vistos.has(label) && out.length < 4) { vistos.add(label); out.push({ label, cat }); } };
+  const add = (label, cat) => { if (!vistos.has(norm(label)) && out.length < 4) { vistos.add(norm(label)); out.push({ label, cat }); } };
   for (const c of CONCEPTOS) if (c.re.test(q) || norm(c.label).includes(q)) add(c.label, c.cat);
   for (const a of SERVICE_ITEMS) if (a.match({ tipo: texto }) || norm(a.label).includes(q)) add(a.label, 'PREVENTIVO');
-  for (const e of state.expenses) if (e.tipo && CATS[e.categoria] && norm(e.tipo).includes(q)) add(e.tipo, e.categoria);   // lo que ya usaste (reemplaza al datalist: en iOS su globo tapaba estos botones)
+  for (const e of state.expenses) if (e.tipo && CATS[e.categoria] && norm(e.tipo).startsWith(q)) add(e.tipo, e.categoria);   // lo que ya usaste (reemplaza al datalist: en iOS su globo tapaba estos botones)
   return out;
 }
 
@@ -1986,7 +1986,7 @@ function prefillPrice() {
   const p = lastPriceOf(f);
   if (!p) return;
   state.ui.flPre = f;
-  if (el.value === '') { el.value = fmtIn(p, 2); el.classList.add('auto'); state.ui.flOrder.unshift('pu'); updateFormState(); }   // cuenta como cargado (el más viejo): si no, el segundo dígito de la cantidad recalculaba el precio en vez del total
+  if (el.value === '') { el.value = fmtIn(p, 2); el.classList.add('auto'); state.ui.flOrder = ['pu', ...state.ui.flOrder.filter(k => k !== 'pu')]; updateFormState(); }   // cuenta como cargado (el más viejo): si no, el segundo dígito de la cantidad recalculaba el precio en vez del total
 }
 function recalcRefuel(edited) {
   const ord = state.ui.flOrder;
@@ -2207,7 +2207,7 @@ function openExpenseModal(existing, ctx = null) {
   const syncResets = check => {
     const tipo = $('#gx-tipo', el).value; let any = false;
     SERVICE_ITEMS.forEach((a, i) => { const m = a.match({ tipo }) || (link && link.id === a.id), lb = $(`[data-reset="${a.id}"]`, el); lb.hidden = !m; any = any || m;
-      const cb = $('#gx-r-' + i, el); if (!m) cb.checked = false; else if (check) cb.checked = true; });
+      const cb = $('#gx-r-' + i, el); if (!m) cb.checked = false; else if (check && !(existing && a.match({ tipo: existing.tipo }))) cb.checked = true; });   // al editar solo se tilda lo que el tipo nuevo agrega
     $('#gx-r-none', el).hidden = any || !tipo.trim();
   };
   // Sugerencias: chips con lo que encaja con lo escrito; tocar uno completa el Tipo y la categoría. Si no tocaste la categoría
@@ -2274,9 +2274,9 @@ function openExpenseModal(existing, ctx = null) {
       recF = { recurrenteId: rec.id, periodo: c.periodo, cubre: c.cubre, clase: c.clase, ...(c.pct !== null ? { variacionPct: c.pct } : {}) };
     } else if (existing) recF = recFieldsOf(existing);   // vínculo a un recurrente que ya no existe: se conserva tal cual
     const time = existing && datePart(existing.fecha) === fecha ? (String(existing.fecha).slice(11) || '12:00:00') : nowTime();
-    // Al editar, las casillas arrancan destildadas: solo se quita lo que se tilda; en uno nuevo, se anota lo que quedó destildado.
-    const noReinicia = existing ? noReiniciaDe(existing).filter(id => !resets.some(a => a.id === id))
-      : cat === 'PREVENTIVO' ? SERVICE_ITEMS.filter(a => a.match({ tipo: $('#gx-tipo', el).value }) && !resets.includes(a)).map(a => a.id) : [];
+    // Al editar, las casillas arrancan destildadas: se quita lo que se tilda y se anota lo que el tipo nuevo agrega y quedó destildado.
+    const noReinicia = existing ? noReiniciaDe(existing).filter(id => !resets.some(a => a.id === id)) : [];
+    if (cat === 'PREVENTIVO') for (const a of SERVICE_ITEMS) if (a.match({ tipo: $('#gx-tipo', el).value }) && !resets.includes(a) && !(existing && a.match({ tipo: existing.tipo })) && !noReinicia.includes(a.id)) noReinicia.push(a.id);
     const xdoc = {
       ...(existing ? { id: existing.id } : {}), fecha: `${fecha}T${time}`, odometro: odo, categoria: cat, cuenta: pay.cuenta, cuotas: pay.cuotas,
       tipo: $('#gx-tipo', el).value.trim() || CATS[cat].short, descripcion: $('#gx-desc', el).value.trim(), monto, local: $('#gx-local', el).value.trim(),
@@ -2716,7 +2716,7 @@ const actions = {
     state.ui.flFuel = f; state.ui.flPre = null;
     // Se cambia solo el precio sugerido, y con él lo que salía de ese precio. Si escribiste cantidad y total, el precio sale de ellos: no se toca.
     const escrito = k => $(FL[k]).value.trim() !== '' && !$(FL[k]).classList.contains('auto'), base = ['vol', 'costo'].filter(escrito);
-    if ($(FL.pu).classList.contains('auto') && base.length < 2) {
+    if (!escrito('pu') && base.length < 2 && !state.ui.editRefuel) {
       for (const k of Object.keys(FL)) if (!escrito(k)) { $(FL[k]).value = ''; $(FL[k]).classList.remove('auto'); state.ui.flOrder = state.ui.flOrder.filter(x => x !== k); }
       syncRefuelFuel();
       if (base.length) recalcRefuel(base[0]);
