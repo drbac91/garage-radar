@@ -82,6 +82,8 @@ export async function exportar({ fetch: fetchFn = fetch, clave, destino, ahora =
     } while (pageToken);
   };
   await recorrer('', 'users');
+  // Un respaldo vacío no es un respaldo: guardarlo haría rotar (y borrar) los buenos.
+  if (!documentos.length) throw new Error('Firestore no devolvió ningún documento: no se guardó nada');
 
   mkdirSync(destino, { recursive: true, mode: 0o700 });
   chmodSync(destino, 0o700);

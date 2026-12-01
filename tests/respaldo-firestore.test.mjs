@@ -65,6 +65,14 @@ test('recorrido recursivo, paginación, modo 0600, rotación y nada secreto en s
   assert.ok(quedan.includes(r2.archivo.split('/').pop()));
 });
 
+test('si Firestore no devuelve documentos falla sin escribir ni rotar los respaldos buenos', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'resp-'));
+  for (let i = 0; i < 31; i++) writeFileSync(join(dir, `garage-2026-01-01-${String(1000 + i)}.json`), '{}');
+  const vacio = async url => json(url.startsWith('https://oauth2') ? { access_token: 't' } : {});
+  await assert.rejects(exportar({ fetch: vacio, clave, destino: dir }), /ningún documento/);
+  assert.equal(readdirSync(dir).length, 31);
+});
+
 test('sin clave en el Llavero sale con 2 y no imprime secretos', () => {
   const r = (() => { try { execFileSync(process.execPath, [join(import.meta.dirname, '../respaldo-firestore.mjs')], { env: { PATH: '/nonexistent', USER: 'nadie' }, encoding: 'utf8', stdio: 'pipe' }); return { status: 0 }; } catch (e) { return e; } })();
   assert.equal(r.status, 2);
