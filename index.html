@@ -1425,24 +1425,29 @@ function buildDrivvoPlan(text) {
 }
 
 // Plan desde un respaldo JSON propio, con validación de estructura.
+// Un registro del respaldo, validado campo a campo. También normaliza el actual para saber si cambió.
+const refuelDeRespaldo = r => ({ id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: Number(r.odometro), combustible: r.combustible,
+      grado: r.grado || null, volumen: Number(r.volumen), costoTotal: Number(r.costoTotal), ...(Number(r.precioUnitario) > 0 ? { precioUnitario: Number(r.precioUnitario) } : {}), lleno: !!r.lleno, estacion: String(r.estacion || ''), notas: String(r.notas || ''), origen: r.origen || 'manual', ...payFieldsOf(r) });
+function expenseDeRespaldo(r) {
+  const odo = r.odometro === null || r.odometro === undefined || r.odometro === '' ? null : Number(r.odometro);
+  return { id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: odo, categoria: r.categoria,
+      tipo: String(r.tipo || ''), descripcion: String(r.descripcion || ''), monto: Number(r.monto), local: String(r.local || ''), grupoId: r.grupoId || null, origen: r.origen || 'manual',
+      ...(typeof r.vencimientoId === 'string' && (alertById(r.vencimientoId) || r.vencimientoId === 'seguro') ? { vencimientoId: r.vencimientoId } : {}),
+      ...(noReiniciaDe(r).length ? { noReinicia: noReiniciaDe(r) } : {}), ...recFieldsOf(r), ...payFieldsOf(r) };
+}
 function buildJsonPlan(text) {
   let j;
   try { j = JSON.parse(text); } catch (e) { throw new Error('El archivo no es un JSON válido.'); }
   if (!j || j.app !== 'garage-radar' || j.version !== 1 || !Array.isArray(j.refuels) || !Array.isArray(j.expenses)) {
     throw new Error('No es un respaldo de Garage Radar (versión 1).');
   }
-  const plan = { source: 'Respaldo JSON', refuels: [], expenses: [], settings: j.settings && typeof j.settings === 'object' ? j.settings : null, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
+  const plan = { source: 'Respaldo JSON', restaura: true, refuels: [], expenses: [], settings: j.settings && typeof j.settings === 'object' ? j.settings : null, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
   j.refuels.forEach((r, i) => {
-    const d = { id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: Number(r.odometro), combustible: r.combustible,
-      grado: r.grado || null, volumen: Number(r.volumen), costoTotal: Number(r.costoTotal), ...(Number(r.precioUnitario) > 0 ? { precioUnitario: Number(r.precioUnitario) } : {}), lleno: !!r.lleno, estacion: String(r.estacion || ''), notas: String(r.notas || ''), origen: r.origen || 'manual', ...payFieldsOf(r) };
+    const d = refuelDeRespaldo(r);
     const err = checkRefuel(d); err ? plan.rejected.push({ section: 'Refuelling', fila: i + 1, motivo: err }) : plan.refuels.push(d);
   });
   j.expenses.forEach((r, i) => {
-    const odo = r.odometro === null || r.odometro === undefined || r.odometro === '' ? null : Number(r.odometro);
-    const d = { id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: odo, categoria: r.categoria,
-      tipo: String(r.tipo || ''), descripcion: String(r.descripcion || ''), monto: Number(r.monto), local: String(r.local || ''), grupoId: r.grupoId || null, origen: r.origen || 'manual',
-      ...(typeof r.vencimientoId === 'string' && (alertById(r.vencimientoId) || r.vencimientoId === 'seguro') ? { vencimientoId: r.vencimientoId } : {}),
-      ...(noReiniciaDe(r).length ? { noReinicia: noReiniciaDe(r) } : {}), ...recFieldsOf(r), ...payFieldsOf(r) };
+    const d = expenseDeRespaldo(r);
     const err = checkExpense(d); err ? plan.rejected.push({ section: 'Expense', fila: i + 1, motivo: err }) : plan.expenses.push(d);
   });
   return finishPlan(plan);
@@ -1463,6 +1468,12 @@ function finishPlan(plan) {
   plan.newRefuels = plan.refuels.filter(d => !haveR.has(d.id));
   plan.newExpenses = plan.expenses.filter(d => !haveE.has(d.id));
   plan.dupes = (plan.refuels.length - plan.newRefuels.length) + (plan.expenses.length - plan.newExpenses.length);
+  // Restaurar un respaldo devuelve lo que editaste después a como estaba (Drivvo no: ahí manda lo que ya está en la app).
+  const cambio = (hay, docs, norm) => { const m = new Map(hay.map(x => [x.id, x])); return plan.restaura ? docs.filter(d => m.has(d.id) && JSON.stringify(norm(m.get(d.id))) !== JSON.stringify(d)) : []; };
+  plan.pisaRefuels = cambio(state.refuels, plan.refuels, refuelDeRespaldo);
+  plan.pisaExpenses = cambio(state.expenses, plan.expenses, expenseDeRespaldo);
+  plan.pisados = plan.pisaRefuels.length + plan.pisaExpenses.length;
+  plan.dupes -= plan.pisados;
   const dates = [...plan.refuels, ...plan.expenses].map(d => datePart(d.fecha)).sort();
   plan.range = dates.length ? [dates[0], dates[dates.length - 1]] : null;
   plan.byFuel = countBy(plan.refuels, d => d.combustible === 'NAFTA' ? (d.grado || 'Nafta') : d.combustible);
@@ -1519,8 +1530,8 @@ function serviceCounters(expenses, cur) {
 // Ejecuta el plan: solo escribe los registros nuevos (los duplicados se omiten).
 async function executePlan(plan) {
   if (!DEMO && !navigator.onLine) throw new Error('Sin conexión: conectate para importar datos.');
-  await store.writeMany('refuels', plan.newRefuels);
-  await store.writeMany('expenses', plan.newExpenses);
+  await store.writeMany('refuels', [...plan.newRefuels, ...plan.pisaRefuels]);
+  await store.writeMany('expenses', [...plan.newExpenses, ...plan.pisaExpenses]);
   let patch = {};
   if (plan.settings) {
     const cur = state.settings || {};
@@ -1529,9 +1540,9 @@ async function executePlan(plan) {
     } else Object.assign(patch, plan.settings);
   }
   patch = deepMerge(patch, migrateSettings({ ...state.settings, ...patch }));   // merge profundo: no pisa `recurrentes` ni `migraciones` del respaldo   // antes de serviceCounters: si no, un gasto viejo bloquearía la migración
-  Object.assign(patch, serviceCounters([...state.expenses, ...plan.newExpenses], { ...state.settings, ...patch }));
+  Object.assign(patch, serviceCounters([...state.expenses.filter(e => !plan.pisaExpenses.some(d => d.id === e.id)), ...plan.newExpenses, ...plan.pisaExpenses], { ...state.settings, ...patch }));
   if (Object.keys(patch).length) await store.saveSettings(patch);
-  return { inserted: plan.newRefuels.length + plan.newExpenses.length, dupes: plan.dupes, rejected: plan.rejected.length };
+  return { inserted: plan.newRefuels.length + plan.newExpenses.length, pisados: plan.pisados, dupes: plan.dupes, rejected: plan.rejected.length };
 }
 
 function download(filename, text, type = 'application/json') {
@@ -2679,7 +2690,7 @@ function openRecHistory(id) {
 /* ---- Vista previa de importación ---- */
 function showPlanPreview(plan) {
   const rows = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="r num">${nf(n)}</td></tr>`).join('');
-  const newTotal = plan.newRefuels.length + plan.newExpenses.length;
+  const newTotal = plan.newRefuels.length + plan.newExpenses.length + plan.pisados;
   const el = openModal({ title: `Importar · ${plan.source}`, wide: true, body: `
     <table class="tbl">
       <thead><tr><th>Sección</th><th class="r">Leídas</th><th class="r">Válidas</th><th class="r">Nuevas</th></tr></thead>
@@ -2693,6 +2704,7 @@ function showPlanPreview(plan) {
       <table class="tbl" style="margin-top:8px"><tbody>${rows(plan.byFuel)}${rows(plan.byTipo)}</tbody></table></details>
     ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `${esc(r.section)} · fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
     ${plan.source.startsWith('Respaldo') && plan.settings ? '<p class="help">La configuración (vehículo, vencimientos y odómetros base) del respaldo se aplicará sobre la actual.</p>' : ''}
+    ${plan.pisados ? `<p class="form-warn" id="imp-pisa" role="status">Registros que ya están y son distintos en el respaldo: <b>${nf(plan.pisados)}</b>. Se reemplazan por la versión del respaldo y no se puede deshacer: exportá una copia antes si querés conservar los actuales. Finanzas no se entera de este cambio.</p>` : ''}
     <p id="imp-status" class="help" role="status"></p>
     <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button>
       <button class="btn btn-primary" type="button" id="imp-go" ${newTotal || (plan.settings && !plan.source.startsWith('Drivvo')) ? '' : 'disabled'}>Importar ${nf(newTotal)} registros</button></div>` });
@@ -2701,7 +2713,7 @@ function showPlanPreview(plan) {
     try {
       const res = await executePlan(plan);
       closeModal(true);
-      openMessage('Importación completa', `Insertados: ${nf(res.inserted)} · Omitidos por duplicado: ${nf(res.dupes)} · Rechazados: ${nf(res.rejected)}.`);
+      openMessage('Importación completa', `Insertados: ${nf(res.inserted)}${res.pisados ? ` · Reemplazados: ${nf(res.pisados)}` : ''} · Omitidos por duplicado: ${nf(res.dupes)} · Rechazados: ${nf(res.rejected)}.`);
     } catch (e) { btn.disabled = false; $('#imp-status', el).textContent = ''; toast(friendlyError(e), 'err'); }
   });
 }

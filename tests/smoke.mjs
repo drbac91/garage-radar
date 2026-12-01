@@ -1272,6 +1272,26 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Restaurar un respaldo pisa lo editado después, avisa cuántos y no toca lo agregado; Drivvo no pisa', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildJsonPlan(t)); }, backup); await settle(page);
+      const copia = await page.evaluate(() => { const s = window.__garage.state; return JSON.stringify({ app: 'garage-radar', version: 1, settings: s.settings, refuels: s.refuels, expenses: s.expenses }); });
+      eq(await page.evaluate(t => window.__garage.buildJsonPlan(t).pisados, copia), 0, 'sin ediciones no pisa nada');
+      const ids = await page.evaluate(async () => { const g = window.__garage, e = g.state.expenses[0], r = g.state.refuels[0];
+        await g.store.save('expenses', { ...e, monto: 987654, noReinicia: ['aceite'] }); await g.store.save('refuels', { ...r, costoTotal: 1 }); await g.store.save('expenses', { fecha: '2026-11-04T10:00:00', odometro: null, categoria: 'OTROS', tipo: 'Agregado', descripcion: '', monto: 5, local: '', grupoId: null, origen: 'manual' });
+        return { e: e.id, r: r.id, monto: e.monto, costo: r.costoTotal }; }); await settle(page);
+      await page.evaluate(t => window.__garage.showPlanPreview(window.__garage.buildJsonPlan(t)), copia);
+      assert((await page.locator('#imp-pisa').textContent()).includes('2'), 'avisa que pisa 2');
+      eq(await page.evaluate(id => window.__garage.state.expenses.find(x => x.id === id).monto, ids.e), 987654, 'antes de confirmar no cambia nada');
+      await page.locator('#imp-go').click(); await page.getByText('Reemplazados: 2').waitFor(); await settle(page);
+      eq(await page.evaluate(i => { const s = window.__garage.state, e = s.expenses.find(x => x.id === i.e); return [e.monto, e.noReinicia ?? null, s.refuels.find(x => x.id === i.r).costoTotal, s.expenses.some(x => x.tipo === 'Agregado')]; }, ids), [ids.monto, null, ids.costo, true], 'vuelve a como estaba y conserva lo agregado');
+      const dv = await page.evaluate(async t => { const g = window.__garage, p = g.buildDrivvoPlan(t); await g.executePlan(p); const id = p.expenses[0].id; await g.store.save('expenses', { ...g.state.expenses.find(x => x.id === id), monto: 4321 });
+        await g.executePlan(g.buildDrivvoPlan(t)); return g.state.expenses.find(x => x.id === id).monto; }, drivvo);
+      eq(dv, 4321, 'reimportar Drivvo no pisa');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('Contador destildado: el historial no lo reinicia, sobrevive al respaldo y se puede volver a tildar', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       await saveSettings(page, { ultimoAceiteKm: 200000, ultimoAceiteFecha: '2026-01-10' }); await settle(page); await goTab(page, 'gastos');

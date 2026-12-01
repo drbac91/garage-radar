@@ -52,7 +52,7 @@ En **Authentication → Configuración → Dominios autorizados** agregá `<tu-u
 2. Elegí el CSV exportado desde Drivvo.
 3. Revisá la vista previa (cantidad por sección, rango de fechas, duplicados y filas rechazadas) y confirmá.
 
-Reimportar el mismo archivo no duplica nada: los registros importados tienen IDs deterministas. Al terminar, la app deriva desde el historial el último service de cada ítem periódico (aceite, bujías, distribución, filtros, frenos, refrigerante, rotación, GNC); editables en **Configurar**. La oblea de GNC, la prueba hidráulica, la VTV y el seguro los cargás vos en **Configurar**.
+Restaurar un respaldo JSON sí reemplaza los registros que editaste después (la vista previa dice cuántos); no borra los que agregaste ni avisa a Finanzas. Reimportar el mismo archivo no duplica nada: los registros importados tienen IDs deterministas. Al terminar, la app deriva desde el historial el último service de cada ítem periódico (aceite, bujías, distribución, filtros, frenos, refrigerante, rotación, GNC); editables en **Configurar**. La oblea de GNC, la prueba hidráulica, la VTV y el seguro los cargás vos en **Configurar**.
 
 Mapeo aplicado:
 
