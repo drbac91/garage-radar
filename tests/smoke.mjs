@@ -1211,6 +1211,21 @@ async function main() {
       await ctx.close();
     });
 
+    await test('iOS: un texto largo no desborda Gastos, los precios de la visita no hacen zoom y los campos de mes no invaden la columna', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await goTab(page, 'gastos');
+      eq(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'el encabezado de Gastos entra en 390 px');
+      await page.evaluate(() => window.__garage.store.save('expenses', { fecha: '2026-11-01T10:00:00', odometro: 215000, categoria: 'OTROS', tipo: 'Peaje', descripcion: 'A'.repeat(200), local: 'B'.repeat(80), monto: 1, grupoId: null, origen: 'manual' }));
+      await settle(page); await goTab(page, 'gastos');
+      eq(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'ancho de Gastos');
+      await page.locator('[data-action=new-visit]').click(); await page.locator('#vs-form details').first().evaluate(d => { d.open = true; }); await page.locator('#vs-mas').click();
+      eq(await page.locator('#vs-p-0, .vs-otro input').evaluateAll(els => els.map(e => [parseFloat(getComputedStyle(e).fontSize) >= 16, e.offsetHeight >= 44])), [[true, true], [true, true], [true, true]], 'letra de 16 px (sin zoom en iOS) y alto tocable');
+      await page.evaluate(() => window.__garage.openRecurrenteModal('seguro'));
+      eq(await page.locator('#rc-desde').evaluate(e => getComputedStyle(e).appearance), 'none', 'el campo de mes usa la misma regla que las fechas');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();

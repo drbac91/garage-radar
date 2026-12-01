@@ -59,7 +59,7 @@ button{cursor:pointer}
   .tabbar a{flex:1;flex-direction:row;justify-content:center;gap:8px;font-size:13.5px;letter-spacing:0;padding:10px 8px}
 }
 .card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 10px 30px rgba(0,0,0,.28)}
-.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 .card-title{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .card-title .ico{color:var(--blue)}
 .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -98,14 +98,14 @@ button{cursor:pointer}
 .icon-btn.danger:hover{color:var(--red)}
 .field{display:grid;gap:5px;min-width:0}
 .field label,.field .lbl{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-.field input,.field select,.field textarea{width:100%;min-width:0;background:var(--field);border:1px solid var(--line);border-radius:.75rem;padding:12px;font-size:16px;color-scheme:dark}
-.field input:focus,.field select:focus{border-color:var(--blue);outline:none;box-shadow:0 0 0 3px rgba(59,130,255,.25)}
+.field input,.field select,.field textarea,.vs-in{width:100%;min-width:0;background:var(--field);border:1px solid var(--line);border-radius:.75rem;padding:12px;font-size:16px;color-scheme:dark}
+.field input:focus,.field select:focus,.vs-in:focus{border-color:var(--blue);outline:none;box-shadow:0 0 0 3px rgba(59,130,255,.25)}
 .field input.big{font-size:20px;font-weight:800}
 .field input.auto{border-style:dashed;color:var(--blue)}
-/* iOS Safari da a los input[type=date] un ancho mínimo propio que invade la columna vecina */
+/* iOS Safari da a los input[type=date] y [type=month] un ancho mínimo propio que invade la columna vecina */
 .grid-2>*{min-width:0}
-.field input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;text-align:left}
-.field input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0}
+.field input[type=date],.field input[type=month]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:46px;text-align:left}
+.field input::-webkit-date-and-time-value{text-align:left;min-width:0}
 .form-error{margin:0;color:#ff8f9a;font-size:13px}
 .form-warn{margin:0;color:var(--yellow);font-size:13px}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -170,7 +170,7 @@ button.alert{cursor:pointer}
 .item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card2);border-radius:.85rem;padding:10px 10px 10px 12px}
 .item-ico{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:rgba(255,255,255,.06)}
 .item-title{font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.item-sub{font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center}
+.item-sub{font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;overflow-wrap:anywhere}
 .item-right{text-align:right}
 .item-amt{font-weight:900;font-size:16px}
 .item-eff{font-size:12px;font-weight:800}
@@ -2297,7 +2297,7 @@ function openVisitModal() {
       <p class="help" style="margin:4px 0">Tildá lo que hicieron y, si querés, el precio de cada uno.</p>
       ${grupos.map(g => `<details class="more-info"><summary>${esc(g)}</summary><div class="stack" style="margin-top:8px">${SERVICE_ITEMS.map((a, i) => a.grupo !== g ? '' : `
         <div class="grid-2" style="align-items:center"><label class="check"><input type="checkbox" id="vs-c-${i}"> ${esc(a.label)}</label>
-        <input id="vs-p-${i}" class="num" inputmode="decimal" placeholder="$ precio" aria-label="Precio de ${esc(a.label)}"></div>`).join('')}</div></details>`).join('')}
+        <input id="vs-p-${i}" class="vs-in num" inputmode="decimal" placeholder="$ precio" aria-label="Precio de ${esc(a.label)}"></div>`).join('')}</div></details>`).join('')}
       <div class="stack" id="vs-otros"></div>
       <button class="btn btn-ghost btn-sm" type="button" id="vs-mas">+ Otro trabajo</button>
       <div class="field"><label for="vs-total">Total del taller (si no ponés precio por trabajo)</label><input id="vs-total" class="num" inputmode="decimal"></div>
@@ -2312,7 +2312,7 @@ function openVisitModal() {
   const mostrar = () => { $('#vs-suma', el).textContent = suma() > 0 ? `Suma de los trabajos: ${money(suma())}` : ''; };
   $('#vs-mas', el).addEventListener('click', () => {
     const r = document.createElement('div'); r.className = 'grid-2 vs-otro';
-    r.innerHTML = '<input name="t" maxlength="60" placeholder="Otro trabajo" aria-label="Otro trabajo"><input name="p" class="num" inputmode="decimal" placeholder="$ precio" aria-label="Precio">';
+    r.innerHTML = '<input name="t" class="vs-in" maxlength="60" placeholder="Otro trabajo" aria-label="Otro trabajo"><input name="p" class="vs-in num" inputmode="decimal" placeholder="$ precio" aria-label="Precio">';
     $('#vs-otros', el).append(r); $('input[name=t]', r).focus();
   });
   el.addEventListener('input', mostrar);
