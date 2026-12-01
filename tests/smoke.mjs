@@ -1234,6 +1234,23 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Carga: con el precio precargado, escribir la cantidad dígito por dígito calcula el total y no cambia el precio', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(() => window.__garage.store.save('refuels', { fecha: '2026-11-01T10:00:00', odometro: 216000, combustible: 'GNC', volumen: 10, costoTotal: 7190, precioUnitario: 719, lleno: true, origen: 'manual' })); await settle(page);
+      await goTab(page, 'cargas');
+      const vals = () => page.evaluate(() => ['vol', 'pu', 'costo'].map(k => document.querySelector('#fl-' + k).value));
+      const abrir = async () => { await page.locator('[data-action=new-refuel]').click(); await page.locator('#fl-form').waitFor(); await page.waitForTimeout(50); };
+      await abrir(); await page.locator('#fl-vol').pressSequentially('13,48');
+      eq(await vals(), ['13,48', '719', '9692,12'], 'cantidad');
+      await page.locator('#fl-costo').fill(''); await page.locator('#fl-costo').pressSequentially('10110');
+      eq(await vals(), ['13,48', '750', '10110'], 'si después corregís el total, cambia el precio');
+      await page.locator('#fl-form [data-modal-close]').click(); await page.locator('#fl-form').waitFor({ state: 'detached' });
+      await abrir(); await page.locator('#fl-costo').pressSequentially('7190');
+      eq(await vals(), ['10', '719', '7190'], 'total primero');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('Contador destildado: el historial no lo reinicia, sobrevive al respaldo y se puede volver a tildar', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       await saveSettings(page, { ultimoAceiteKm: 200000, ultimoAceiteFecha: '2026-01-10' }); await settle(page); await goTab(page, 'gastos');

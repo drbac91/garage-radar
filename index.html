@@ -1984,7 +1984,7 @@ function prefillPrice() {
   const p = lastPriceOf(f);
   if (!p) return;
   state.ui.flPre = f;
-  if (el.value === '') { el.value = fmtIn(p, 2); el.classList.add('auto'); updateFormState(); }
+  if (el.value === '') { el.value = fmtIn(p, 2); el.classList.add('auto'); state.ui.flOrder.unshift('pu'); updateFormState(); }   // cuenta como cargado (el más viejo): si no, el segundo dígito de la cantidad recalculaba el precio en vez del total
 }
 function recalcRefuel(edited) {
   const ord = state.ui.flOrder;
