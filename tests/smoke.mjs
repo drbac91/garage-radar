@@ -1196,7 +1196,10 @@ async function main() {
       await page.evaluate(() => { const s = window.__garage.state; s.loaded.expenses = true; s.fresh.expenses = false; });
       await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
       eq(bajadas, 0, 'caché vacía sin respuesta del servidor');
-      await page.evaluate(() => { window.__garage.state.fresh.expenses = true; });
+      await page.evaluate(() => { const s = window.__garage.state; s.fresh.expenses = true; s.ajustes = s.settings; s.settings = {}; s.fresh.settings = false; });
+      await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
+      eq(bajadas, 0, 'sin los ajustes tampoco');
+      await page.evaluate(() => { const s = window.__garage.state; s.settings = s.ajustes; s.fresh.settings = true; });
       await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
       eq(bajadas, 1, 'con los datos cargados exporta');
       eq(errors, [], 'errores de consola');

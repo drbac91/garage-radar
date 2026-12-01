@@ -1097,7 +1097,7 @@ let fzPulling = false, fzResumen = '';
 async function fzPull(fetchFn = fetch) {
   const link = lsGet(FZ_LINK, null);
   if (!link || !store || fzPulling || (DEMO && fetchFn === fetch)) return;
-  if (!state.fresh.expenses || !state.fresh.settings) return;   // sin eso no sabe qué ya tiene: perdería anulaciones y pisaría ediciones
+  if (!state.fresh.expenses || !state.fresh.settings) { fzResumen = 'Esperando los datos del servidor para leer lo de Finanzas.'; return; }   // sin eso no sabe qué ya tiene: perdería anulaciones y pisaría ediciones
   fzPulling = true;
   try {
     const h = { Authorization: 'Bearer ' + link.token };
@@ -1537,7 +1537,7 @@ function download(filename, text, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 // Sin red, Firestore da por cargada una caché vacía: exportar la acepta solo si trae datos; importar necesita lo del servidor.
-const faltaCargar = (estricto = false) => (!allLoaded() || ['refuels', 'expenses'].some(n => !state.fresh[n] && (estricto || !state[n].length))) && (toast('Todavía se están cargando tus datos: revisá la conexión y probá de nuevo.', 'err'), true);
+const faltaCargar = (estricto = false) => (!allLoaded() || ['refuels', 'expenses', 'settings'].some(n => !state.fresh[n] && (estricto || !Object.keys(state[n]).length))) && (toast('Todavía se están cargando tus datos: revisá la conexión y probá de nuevo.', 'err'), true);
 function exportBackup() {
   if (faltaCargar()) return;   // si no, baja un respaldo vacío o incompleto
   const payload = { app: 'garage-radar', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, refuels: state.refuels, expenses: state.expenses };
