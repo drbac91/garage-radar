@@ -1125,6 +1125,31 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Visita al taller: un precio sin tildar, inválido o sin nombre, o un contador por km sin odómetro, no se guardan en silencio', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await goTab(page, 'gastos');
+      await page.locator('[data-action=new-visit]').click();
+      await page.locator('#vs-form details').evaluateAll(ds => ds.forEach(d => { d.open = true; }));
+      const guardar = async () => { await page.locator('#vs-form button[type=submit]').click(); await settle(page); return [await page.locator('#vs-error').isVisible(), await page.evaluate(() => window.__garage.state.expenses.length)]; };
+      await page.locator('#vs-p-3').fill('900');
+      eq(await guardar(), [true, 0], 'precio sin tildar');
+      assert((await page.locator('#vs-error').textContent()).includes('Presión'), 'nombra el trabajo');
+      await page.locator('#vs-c-3').check();
+      for (const malo of ['1,234.56', 'abc', '-500']) { await page.locator('#vs-p-3').fill(malo); eq(await guardar(), [true, 0], 'precio inválido ' + malo); }
+      await page.locator('#vs-p-3').fill('900'); await page.locator('#vs-total').fill('abc');
+      eq(await guardar(), [true, 0], 'total inválido');
+      await page.locator('#vs-total').fill(''); await page.locator('#vs-c-0').check();
+      eq(await guardar(), [true, 0], 'contador por km sin odómetro');
+      await page.locator('#vs-odo').fill('250000');
+      await page.locator('#vs-mas').click(); await page.locator('.vs-otro input[name=p]').fill('300');
+      eq(await guardar(), [true, 0], 'otro trabajo con precio y sin nombre');
+      await page.locator('.vs-otro input[name=t]').fill('lavadero');
+      await page.locator('#vs-form button[type=submit]').click(); await page.locator('#vs-form').waitFor({ state: 'detached' }); await settle(page);
+      eq(await page.evaluate(() => window.__garage.state.expenses.map(e => e.monto).sort()), [0, 300, 900], 'con todo corregido se guarda');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();

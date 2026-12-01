@@ -2305,8 +2305,9 @@ function openVisitModal() {
       <p id="vs-error" class="form-error" role="alert" hidden></p>
       <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button><button class="btn btn-primary" type="submit">Guardar visita</button></div>
     </form>` });
-  const otros = () => [...el.querySelectorAll('.vs-otro')].map(r => ({ tipo: $('input[name=t]', r).value.trim(), monto: parseNum($('input[name=p]', r).value) || 0 })).filter(o => o.tipo);
-  const ticks = () => SERVICE_ITEMS.map((a, i) => ({ a, tildado: $('#vs-c-' + i, el).checked, monto: parseNum($('#vs-p-' + i, el).value) || 0 })).filter(x => x.tildado);
+  const precio = i => i.value.trim() === '' ? 0 : parseNum(i.value);   // vacío = 0; lo que no se entiende es NaN y no se guarda
+  const otros = () => [...el.querySelectorAll('.vs-otro')].map(r => ({ tipo: $('input[name=t]', r).value.trim(), monto: precio($('input[name=p]', r)) })).filter(o => o.tipo || o.monto !== 0);
+  const ticks = () => SERVICE_ITEMS.map((a, i) => ({ a, tildado: $('#vs-c-' + i, el).checked, monto: precio($('#vs-p-' + i, el)) })).filter(x => x.tildado);
   const suma = () => ticks().reduce((t, x) => t + x.monto, 0) + otros().reduce((t, o) => t + o.monto, 0);
   const mostrar = () => { $('#vs-suma', el).textContent = suma() > 0 ? `Suma de los trabajos: ${money(suma())}` : ''; };
   $('#vs-mas', el).addEventListener('click', () => {
@@ -2322,10 +2323,16 @@ function openVisitModal() {
     if (!isValidDate(fecha)) return err('Ingresá una fecha válida.');
     if (odoRaw && !(odo > 0)) return err('El odómetro debe ser un número mayor a 0.');
     const pay = readPayFields(el, 'vs'); if (pay.error) return err(pay.error);
+    const suelto = SERVICE_ITEMS.find((a, i) => !$('#vs-c-' + i, el).checked && $('#vs-p-' + i, el).value.trim() !== '');
+    if (suelto) return err(`Pusiste un precio en «${suelto.label}» pero no está tildado: tildalo o borrá el precio.`);
+    if (otros().some(o => !o.tipo)) return err('Hay un trabajo con precio y sin nombre.');
     const lista = [...ticks().map(x => ({ tipo: x.a.label, cat: 'PREVENTIVO', monto: x.monto, a: x.a })),
       ...otros().map(o => ({ tipo: o.tipo, cat: (sugerirTipo(o.tipo)[0] || { cat: 'REPARACION' }).cat, monto: o.monto }))];
     if (!lista.length) return err('Tildá al menos un trabajo.');
-    const total = parseNum($('#vs-total', el).value) || 0, sum = lista.reduce((t, x) => t + x.monto, 0);
+    if (lista.some(x => !(x.monto >= 0))) return err('Hay un precio que no es un número válido.');
+    if (lista.some(x => x.a && x.a.km) && !odo) return err('Para reiniciar un contador por km ingresá el odómetro del service.');
+    const total = precio($('#vs-total', el)), sum = lista.reduce((t, x) => t + x.monto, 0);
+    if (!(total >= 0)) return err('El total no es un número válido.');
     if (total > 0 && sum > 0 && Math.abs(total - sum) > 0.005) return err(`El total (${money(total)}) no coincide con la suma de los trabajos (${money(sum)}): dejá solo uno de los dos.`);
     if (total > 0 && sum === 0) lista[0].monto = total;
     const grupoId = 'sv_' + b64u(crypto.getRandomValues(new Uint8Array(9))), local = $('#vs-local', el).value.trim(), patch = {}, cur = state.settings || {};
