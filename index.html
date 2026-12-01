@@ -39,13 +39,14 @@ button{cursor:pointer}
 
 /* Layout */
 .wrap{max-width:560px;margin:0 auto;padding:14px 16px calc(40px + env(safe-area-inset-bottom))}
+body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}   /* apaisado: la isla no tapa el contenido */
 .wrap{padding-bottom:calc(var(--bar-h) + 100px + env(safe-area-inset-bottom))}
 .view{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start;animation:view-in .32s var(--spring) both}
 @media(min-width:768px){.wrap{max-width:900px;padding-bottom:calc(110px + env(safe-area-inset-bottom))}}
 @media(min-width:1024px){.wrap{max-width:1180px}.view.cols2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 
 /* Pestañas: barra inferior fija en móvil, barra superior en escritorio */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
+.tabbar{position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
   background:rgba(20,19,31,.94);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border-top:1px solid rgba(255,255,255,.09);
   padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 .tabbar a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;border-radius:.7rem;color:var(--muted);text-decoration:none;font-size:9.5px;font-weight:700;letter-spacing:-.01em;min-width:0}
@@ -293,12 +294,12 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
 @media(min-width:768px){#toasts{bottom:calc(24px + env(safe-area-inset-bottom))}}
 
 /* Acción rápida: botón flotante + hoja de elección */
-.fab{position:fixed;z-index:45;right:16px;bottom:calc(var(--bar-h) + 14px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;
+.fab{position:fixed;z-index:45;right:calc(16px + env(safe-area-inset-right));bottom:calc(var(--bar-h) + 14px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;
   background:linear-gradient(135deg,#3b82ff,#8b7bff);box-shadow:0 10px 28px rgba(59,130,255,.45),0 2px 6px rgba(0,0,0,.4);transition:transform .35s var(--spring),opacity .2s}
 .fab:active{transform:scale(.92);transition-duration:80ms}
 .has-modal .fab{opacity:0;transform:scale(.7);pointer-events:none}
-@media(min-width:768px){.fab{right:max(20px,calc((100vw - 900px)/2 + 20px));bottom:calc(24px + env(safe-area-inset-bottom))}}
-@media(min-width:1024px){.fab{right:max(20px,calc((100vw - 1180px)/2 + 20px))}}
+@media(min-width:768px){.fab{right:max(calc(20px + env(safe-area-inset-right)),calc((100vw - 900px)/2 + 20px));bottom:calc(24px + env(safe-area-inset-bottom))}}
+@media(min-width:1024px){.fab{right:max(calc(20px + env(safe-area-inset-right)),calc((100vw - 1180px)/2 + 20px))}}
 .quick{display:grid;gap:12px}
 .quick-btn{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:14px 16px;border-radius:1rem;background:var(--card2);border:1px solid var(--line);text-align:left;color:inherit;transition:transform .35s var(--spring),background-color .2s}
 .quick-btn:hover{background:rgba(255,255,255,.07)}
@@ -1497,6 +1498,7 @@ function sugerirTipo(texto) {
   const add = (label, cat) => { if (!vistos.has(label) && out.length < 4) { vistos.add(label); out.push({ label, cat }); } };
   for (const c of CONCEPTOS) if (c.re.test(q) || norm(c.label).includes(q)) add(c.label, c.cat);
   for (const a of SERVICE_ITEMS) if (a.match({ tipo: texto }) || norm(a.label).includes(q)) add(a.label, 'PREVENTIVO');
+  for (const e of state.expenses) if (e.tipo && CATS[e.categoria] && norm(e.tipo).includes(q)) add(e.tipo, e.categoria);   // lo que ya usaste (reemplaza al datalist: en iOS su globo tapaba estos botones)
   return out;
 }
 
@@ -1544,7 +1546,7 @@ function exportBackup() {
   if (faltaCargar()) return;   // si no, baja un respaldo vacío o incompleto
   const payload = { app: 'garage-radar', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, refuels: state.refuels, expenses: state.expenses };
   download(`autolog-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2));
-  toast('Copia de seguridad descargada.', 'ok');
+  toast('Copia de seguridad lista: confirmá la descarga.', 'ok');
 }
 
 async function handleImportFile(file) {
@@ -2165,7 +2167,6 @@ function openExpenseModal(existing, ctx = null) {
   const head = ctx ? ctx.alert : null, link = rec ? null : head, last = ctx ? ctx.last : null;
   const per = existing ? (isYM(existing.periodo) ? existing.periodo : datePart(existing.fecha).slice(0, 7)) : ctx && ctx.periodo;
   const cubre0 = existing ? intIn(existing.cubre, 1, 12, 1) : 1, clase0 = existing && existing.clase === 'ajuste' ? 'ajuste' : 'cuota';
-  const tipos = [...new Set([...CONCEPTOS.map(c => c.label), ...SERVICE_ITEMS.map(a => a.label), ...state.expenses.map(e => e.tipo).filter(Boolean)])].sort();
   const el = openModal({ title: existing ? 'Editar gasto' : head ? `Registrar · ${head.label}` : 'Nuevo gasto', focus: '#gx-monto', body: `
     <form id="gx-form" class="sheet-body" novalidate autocomplete="off">
       ${head ? `<p class="gx-last" id="gx-last">${last ? `Pago anterior: <b class="num">${money(last.monto)}</b> el ${esc(fmtDate(last.fecha))}${last.local ? ` · ${esc(last.local)}` : ''}. Lo precargamos; cambialo si este es distinto.` : 'No hay pagos anteriores registrados para este ítem.'}</p>` : ''}
@@ -2180,7 +2181,7 @@ function openExpenseModal(existing, ctx = null) {
         </div>
         <p class="help" style="margin:0">Un pago de dos cuotas juntas cubre 2 períodos. Un ajuste (diferencia de póliza, recargo) suma al gasto pero no paga un período.</p>
       </details>` : ''}
-      <div class="field"><label for="gx-tipo">Tipo</label><input id="gx-tipo" list="gx-tipos" maxlength="60" enterkeyhint="done" placeholder="Cambio de aceite, Lavadero, VTV…" value="${esc(it.tipo || '')}"><datalist id="gx-tipos">${tipos.map(t => `<option value="${esc(t)}">`).join('')}</datalist><div class="chips" id="gx-sug" hidden aria-label="Sugerencias" style="margin:8px 0 0"></div></div>
+      <div class="field"><label for="gx-tipo">Tipo</label><input id="gx-tipo" autocomplete="off" maxlength="60" enterkeyhint="done" placeholder="Cambio de aceite, Lavadero, VTV…" value="${esc(it.tipo || '')}"><div class="chips" id="gx-sug" hidden aria-label="Sugerencias" style="margin:8px 0 0"></div></div>
       <div class="field"><label for="gx-cat">Categoría (se completa sola según el tipo)</label><select id="gx-cat">${CAT_KEYS.map(k => `<option value="${k}" ${(it.categoria || 'PREVENTIVO') === k ? 'selected' : ''}>${esc(CATS[k].label)}</option>`).join('')}</select></div>
       <div class="grid-2">
         <div class="field"><label for="gx-fecha">Fecha</label><input id="gx-fecha" type="date" value="${esc(datePart(it.fecha) || todayISO())}" required></div>
@@ -2305,7 +2306,7 @@ function openExpenseModal(existing, ctx = null) {
    como un gasto más. Precio por trabajo, o solo el total del taller (entonces va al primer trabajo y el resto queda en 0). */
 function openVisitModal() {
   const grupos = [...new Set(SERVICE_ITEMS.map(a => a.grupo))];
-  const el = openModal({ title: 'Visita al taller', focus: '#vs-fecha', body: `
+  const el = openModal({ title: 'Visita al taller', focus: '#vs-odo', body: `
     <form id="vs-form" class="sheet-body" novalidate autocomplete="off">
       <div class="grid-2">
         <div class="field"><label for="vs-fecha">Fecha</label><input id="vs-fecha" type="date" value="${todayISO()}" required></div>
