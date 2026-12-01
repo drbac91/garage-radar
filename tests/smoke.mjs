@@ -1182,6 +1182,23 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Exportar e importar antes de cargar los datos: avisa y no hace nada', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await goTab(page, 'ajustes');
+      let bajadas = 0; page.on('download', () => { bajadas++; });
+      await page.evaluate(() => { window.__garage.state.loaded.expenses = false; });
+      await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
+      eq(bajadas, 0, 'no baja un respaldo incompleto');
+      assert((await page.locator('.toast').last().textContent()).includes('cargando'), 'avisa que faltan datos');
+      await page.locator('#file-import').setInputFiles(path.join(FIX, 'backup-mini.json')); await page.waitForTimeout(300);
+      eq(await page.locator('#imp-go').count(), 0, 'no abre la vista previa');
+      await page.evaluate(() => { window.__garage.state.loaded.expenses = true; });
+      await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
+      eq(bajadas, 1, 'con los datos cargados exporta');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();

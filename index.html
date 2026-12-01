@@ -1537,14 +1537,16 @@ function download(filename, text, type = 'application/json') {
   a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const faltaCargar = () => !allLoaded() && (toast('Todavía se están cargando tus datos: probá en unos segundos.', 'err'), true);
 function exportBackup() {
+  if (faltaCargar()) return;   // si no, baja un respaldo vacío o incompleto
   const payload = { app: 'garage-radar', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, refuels: state.refuels, expenses: state.expenses };
   download(`autolog-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2));
   toast('Copia de seguridad descargada.', 'ok');
 }
 
 async function handleImportFile(file) {
-  if (!file) return;
+  if (!file || faltaCargar()) return;   // sin los datos, los duplicados se verían como nuevos y pisarían lo editado
   try {
     const text = await file.text();
     const isJson = /\.json$/i.test(file.name) || /^\s*[{[]/.test(text);
