@@ -346,7 +346,7 @@ async function main() {
       eq(await page.locator('[data-reset=presion]').isVisible(), true, 'aparece el contador de presión');
       await page.locator('#gx-cat').selectOption('REPARACION'); await page.locator('#gx-tipo').fill('peaje');
       eq(await page.locator('#gx-cat').inputValue(), 'REPARACION', 'si elegiste la categoría a mano no se pisa');
-      await page.keyboard.press('Escape');
+      await page.locator('#gx-form [data-modal-close]').click();
       await goTab(page, 'cargas');
       await page.locator('[data-action=new-refuel]').click();
       await page.locator('[data-marca=Shell]').click();
@@ -1230,6 +1230,59 @@ async function main() {
       eq(await page.locator('#vs-p-0, .vs-otro input').evaluateAll(els => els.map(e => [parseFloat(getComputedStyle(e).fontSize) >= 16, e.offsetHeight >= 44])), [[true, true], [true, true], [true, true]], 'letra de 16 px (sin zoom en iOS) y alto tocable');
       await page.evaluate(() => window.__garage.openRecurrenteModal('seguro'));
       eq(await page.locator('#rc-desde').evaluate(e => getComputedStyle(e).appearance), 'none', 'el campo de mes usa la misma regla que las fechas');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('Contador destildado: el historial no lo reinicia, sobrevive al respaldo y se puede volver a tildar', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await saveSettings(page, { ultimoAceiteKm: 200000, ultimoAceiteFecha: '2026-01-10' }); await settle(page); await goTab(page, 'gastos');
+      const km = () => page.evaluate(() => { const g = window.__garage; return [g.state.settings.ultimoAceiteKm, g.serviceCounters(g.state.expenses, g.state.settings).ultimoAceiteKm ?? null]; });
+      await page.locator('#fab').click(); await page.locator('[data-action=quick-expense]').click();
+      await page.locator('#gx-monto').fill('1000'); await page.locator('#gx-tipo').fill('Cambio de aceite'); await page.locator('#gx-odo').fill('210000');
+      for (const c of await page.locator('#gx-resets label:visible input').all()) await c.uncheck();
+      await page.locator('#gx-form button[type=submit]').click(); await page.locator('#gx-form').waitFor({ state: 'detached' }); await settle(page);
+      eq(await km(), [200000, null], 'destildado no avanza');
+      eq(await page.evaluate(() => { const g = window.__garage, x = g.state.expenses, p = (g.state.expenses = [], g.buildJsonPlan(JSON.stringify({ app: 'garage-radar', version: 1, refuels: [], expenses: x }))); g.state.expenses = x; return p.expenses[0].noReinicia.includes('aceite'); }), true, 'el respaldo lo conserva');
+      await page.evaluate(() => window.__garage.serviceCounters([{ tipo: 'Cambio de aceite', noReinicia: 'basura' }], {}));
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('Odómetro con un dígito de más: avisa y pide confirmar', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(() => window.__garage.store.save('refuels', { fecha: '2026-11-01T10:00:00', odometro: 216000, combustible: 'GNC', volumen: 10, costoTotal: 9000, lleno: true, origen: 'manual' })); await settle(page);
+      await goTab(page, 'cargas');
+      await page.locator('#fab').click(); await page.locator('[data-action=quick-refuel]').click();
+      await page.locator('#fl-vol').fill('10'); await page.locator('#fl-costo').fill('9000'); await page.locator('#fl-odo').fill('2161880');
+      await page.locator('#fl-submit').click(); await settle(page);
+      eq([await page.locator('#fl-warn').isVisible(), await page.evaluate(() => window.__garage.state.refuels.length)], [true, 1], 'avisa y no guarda');
+      await page.locator('#fl-odo').fill('216400'); await page.locator('#fl-submit').click(); await page.locator('#fl-form').waitFor({ state: 'detached' }); await settle(page);
+      eq(await page.evaluate(() => window.__garage.state.refuels.length), 2, 'un odómetro normal no avisa');
+      const n = () => page.evaluate(() => window.__garage.state.expenses.length);
+      await page.locator('#fab').click(); await page.locator('[data-action=quick-expense]').click();
+      await page.locator('#gx-monto').fill('10'); await page.locator('#gx-tipo').fill('Peaje'); await page.locator('#gx-odo').fill('2164000');
+      await page.locator('#gx-form button[type=submit]').click(); await settle(page);
+      eq([await page.locator('#gx-error').isVisible(), await n()], [true, 0], 'el gasto también avisa');
+      await page.locator('#gx-form button[type=submit]').click(); await page.locator('#gx-form').waitFor({ state: 'detached' }); await settle(page);
+      eq(await n(), 1, 'el segundo Guardar confirma');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('Cerrar sin querer un formulario con datos pregunta antes; Cancelar y un formulario sin tocar, no', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await goTab(page, 'resumen'); await goTab(page, 'cargas');
+      let preguntas = 0, acepta = false; page.on('dialog', d => { preguntas++; return acepta ? d.accept() : d.dismiss(); });
+      const abrir = async () => { await page.locator('#fab').click(); await page.locator('[data-action=quick-refuel]').click(); await page.locator('#fl-form').waitFor(); };
+      await abrir(); await page.keyboard.press('Escape'); await page.locator('#fl-form').waitFor({ state: 'detached' });
+      eq(preguntas, 0, 'sin tocar no pregunta');
+      await abrir(); await page.locator('#fl-odo').fill('216000');
+      await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await page.goBack(); await page.waitForTimeout(150);
+      eq([preguntas, await page.locator('#fl-odo').inputValue(), await page.evaluate(() => location.hash)], [3, '216000', '#/cargas'], 'Escape, afuera y atrás conservan lo escrito');
+      acepta = true; await page.keyboard.press('Escape'); await page.locator('#fl-form').waitFor({ state: 'detached' });
+      await abrir(); await page.locator('#fl-odo').fill('216000'); await page.locator('#fl-form [data-modal-close]').click(); await page.locator('#fl-form').waitFor({ state: 'detached' });
+      eq(preguntas, 4, 'Cancelar no pregunta');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });

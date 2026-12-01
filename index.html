@@ -1441,7 +1441,7 @@ function buildJsonPlan(text) {
     const d = { id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: odo, categoria: r.categoria,
       tipo: String(r.tipo || ''), descripcion: String(r.descripcion || ''), monto: Number(r.monto), local: String(r.local || ''), grupoId: r.grupoId || null, origen: r.origen || 'manual',
       ...(typeof r.vencimientoId === 'string' && (alertById(r.vencimientoId) || r.vencimientoId === 'seguro') ? { vencimientoId: r.vencimientoId } : {}),
-      ...recFieldsOf(r), ...payFieldsOf(r) };
+      ...(noReiniciaDe(r).length ? { noReinicia: noReiniciaDe(r) } : {}), ...recFieldsOf(r), ...payFieldsOf(r) };
     const err = checkExpense(d); err ? plan.rejected.push({ section: 'Expense', fila: i + 1, motivo: err }) : plan.expenses.push(d);
   });
   return finishPlan(plan);
@@ -1500,10 +1500,12 @@ function sugerirTipo(texto) {
   return out;
 }
 
+// Contadores que el usuario destildó al cargar el gasto: sin esto, el recálculo desde el historial los reiniciaba igual.
+const noReiniciaDe = e => Array.isArray(e.noReinicia) ? e.noReinicia.filter(id => SERVICE_ITEMS.some(a => a.id === id)) : [];
 function serviceCounters(expenses, cur) {
   const patch = {};
   for (const a of SERVICE_ITEMS) {
-    const hits = expenses.filter(e => a.match(e));
+    const hits = expenses.filter(e => a.match(e) && !noReiniciaDe(e).includes(a.id));
     const odo = a.km ? hits.reduce((m, e) => Number.isFinite(e.odometro) ? Math.max(m, e.odometro) : m, 0) : 0;
     const fecha = hits.reduce((m, e) => isValidDate(e.fecha) && datePart(e.fecha) > m ? datePart(e.fecha) : m, '');
     if (odo && odo > (cur[a.key] || 0)) patch[a.key] = odo;
@@ -1873,9 +1875,10 @@ function openModal({ title, body, wide = false, onClose, focus = null }) {
   document.documentElement.style.overflow = 'hidden';   // bloquea el scroll del fondo mientras hay un modal
   document.documentElement.classList.add('has-modal');   // oculta el botón flotante
   hydrateIcons(back);
-  modal = { el: back, prev, onClose };
+  modal = { el: back, prev, onClose, sucio: false };
+  const esta = modal; ['input', 'change'].forEach(t => back.addEventListener(t, () => { esta.sucio = true; }));
   enableSheetDrag(back);
-  back.addEventListener('mousedown', e => { if (e.target === back) closeModal(); });
+  back.addEventListener('mousedown', e => { if (e.target === back && puedeDescartar()) closeModal(); });
   back.addEventListener('click', e => { if (e.target.closest('[data-modal-close]')) closeModal(); });
   const target = focus && $(focus, back);
   if (target) target.focus({ preventScroll: true });   // síncrono: iOS solo abre el teclado si el foco ocurre dentro del toque
@@ -1908,7 +1911,7 @@ function enableSheetDrag(back) {
     id = null;
     const h = sheet.offsetHeight, a = hist[0], b = hist[hist.length - 1];
     const v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;                // px/ms; el signo decide, no solo la posición
-    if (y + project(v * 1000) > h * 0.5 || (v > 0.6 && y > 20)) {
+    if ((y + project(v * 1000) > h * 0.5 || (v > 0.6 && y > 20)) && puedeDescartar()) {
       const dur = Math.round(Math.min(280, Math.max(120, (h - y) / Math.max(v, 0.8))));
       sheet.style.transition = `transform ${dur}ms cubic-bezier(.3,.7,.4,1)`; sheet.style.transform = `translateY(${h}px)`;
       back.style.transition = `background-color ${dur}ms`; back.style.backgroundColor = 'rgba(5,4,10,0)';
@@ -1919,6 +1922,10 @@ function enableSheetDrag(back) {
   };
   $$('.grab,.sheet-head', back).forEach(h => { h.addEventListener('pointerdown', down); h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up); });
 }
+
+// Cerrar sin querer (tocar afuera, Escape, arrastrar, «atrás») no descarta lo escrito sin preguntar. Cancelar y la X cierran directo.
+// confirm() nativo: un diálogo propio reemplazaría el modal y perdería el formulario.
+const puedeDescartar = () => !modal || !modal.sucio || confirm('¿Descartar lo que escribiste?');
 
 function closeModal(silent = false, instant = false) {
   if (!modal) return;
@@ -1957,6 +1964,11 @@ const FL = { vol: '#fl-vol', pu: '#fl-pu', costo: '#fl-costo' };
 const fmtIn = (n, d) => String(+n.toFixed(d)).replace('.', ',');
 const flVal = k => parseNum($(FL[k]).value);
 const flOk = k => flVal(k) > 0;
+// Gastos y visitas: el odómetro de un gasto también mueve los vencimientos. Devuelve el aviso, o '' si el valor es razonable.
+function avisoOdo(odo, fecha, id) {
+  const prev = [...state.refuels, ...state.expenses].filter(x => x.id !== id && datePart(x.fecha) <= fecha).reduce((m, x) => Math.max(m, x.odometro || 0), 0);
+  return odo && prev && odo - prev > 5000 ? `El último odómetro registrado es ${nf(prev)} km y estás ingresando ${nf(odo)} km: ${nf(odo - prev)} km más. Tocá Guardar de nuevo para confirmar.` : '';
+}
 const lastOdo = () => state.refuels.reduce((m, r) => Math.max(m, r.odometro || 0), 0);
 const lastFuelUsed = () => ([...state.refuels].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || {}).combustible || 'GNC';
 function lastPriceOf(fuel) {
@@ -2081,12 +2093,13 @@ async function submitRefuel(e, el) {
   if (!(costo > 0)) return flErr('El costo total debe ser mayor a 0.');
   if (!(pu > 0)) return flErr(`El precio por ${FUELS[f].unit} debe ser mayor a 0.`);
 
-  // Aviso (no bloqueante) si el odómetro retrocede respecto de la carga previa por fecha. Va en el mismo formulario:
+  // Aviso (no bloqueante) si el odómetro retrocede o salta demasiado respecto de la carga previa por fecha. Va en el mismo formulario:
   // un diálogo aparte reemplazaría el modal y el usuario perdería lo que escribió. El segundo "Guardar" con el mismo valor confirma.
   const prev = state.refuels.filter(r => r.id !== state.ui.editRefuel && datePart(r.fecha) <= fecha).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
-  if (prev && odo < prev.odometro && state.ui.flArmed !== odo) {
+  const retrocede = prev && odo < prev.odometro;
+  if (prev && (retrocede || odo - prev.odometro > 5000) && state.ui.flArmed !== odo) {   // 5.000 km entre dos cargas: casi seguro un dígito de más
     state.ui.flArmed = odo;
-    const w = $('#fl-warn'); w.textContent = `La carga previa (${fmtDate(prev.fecha)}) tiene ${nf(prev.odometro)} km y estás ingresando ${nf(odo)} km. Tocá Guardar de nuevo para confirmar.`; w.hidden = false;
+    const w = $('#fl-warn'); w.textContent = `La carga previa (${fmtDate(prev.fecha)}) tiene ${nf(prev.odometro)} km y estás ingresando ${nf(odo)} km${retrocede ? '' : `: ${nf(odo - prev.odometro)} km más`}. Tocá Guardar de nuevo para confirmar.`; w.hidden = false;
     return;
   }
   const pay = readPayFields(el, 'fl'); if (pay.error) return flErr(pay.error);
@@ -2211,7 +2224,7 @@ function openExpenseModal(existing, ctx = null) {
   });
   syncResets(!existing); showSug();
   // Pago recurrente: variación % respecto de la cuota anterior y aviso si el período ya está pagado (antes de guardar).
-  let dupOk = false;
+  let dupOk = false, odoOk = null;
   const submitBtn = $('button[type=submit]', el), submitTxt = submitBtn.textContent;
   const recCalc = () => {
     const p = $('#gx-periodo', el).value, cubre = Number($('#gx-cubre', el).value) || 1, clase = $('#gx-clase', el).value, m = parseNum($('#gx-monto', el).value);
@@ -2246,6 +2259,8 @@ function openExpenseModal(existing, ctx = null) {
     if (!Number.isFinite(monto) || monto < 0) return err('Ingresá un monto válido.');
     if (odoRaw && !(odo > 0)) return err('El odómetro debe ser un número mayor a 0.');
     if (resets.some(a => a.km) && !odo) return err('Para reiniciar un contador por km ingresá el odómetro del service.');
+    const salto = avisoOdo(odo, fecha, existing?.id);
+    if (salto && odoOk !== odo) { odoOk = odo; return err(salto); }
     const pay = readPayFields(el, 'gx'); if (pay.error) return err(pay.error);
     const next = $('#gx-next', el) ? $('#gx-next', el).value : '';
     if (next && !isValidDate(next)) return err('Ingresá una fecha válida para el próximo vencimiento.');
@@ -2258,11 +2273,15 @@ function openExpenseModal(existing, ctx = null) {
       recF = { recurrenteId: rec.id, periodo: c.periodo, cubre: c.cubre, clase: c.clase, ...(c.pct !== null ? { variacionPct: c.pct } : {}) };
     } else if (existing) recF = recFieldsOf(existing);   // vínculo a un recurrente que ya no existe: se conserva tal cual
     const time = existing && datePart(existing.fecha) === fecha ? (String(existing.fecha).slice(11) || '12:00:00') : nowTime();
+    // Al editar, las casillas arrancan destildadas: solo se quita lo que se tilda; en uno nuevo, se anota lo que quedó destildado.
+    const noReinicia = existing ? noReiniciaDe(existing).filter(id => !resets.some(a => a.id === id))
+      : cat === 'PREVENTIVO' ? SERVICE_ITEMS.filter(a => a.match({ tipo: $('#gx-tipo', el).value }) && !resets.includes(a)).map(a => a.id) : [];
     const xdoc = {
       ...(existing ? { id: existing.id } : {}), fecha: `${fecha}T${time}`, odometro: odo, categoria: cat, cuenta: pay.cuenta, cuotas: pay.cuotas,
       tipo: $('#gx-tipo', el).value.trim() || CATS[cat].short, descripcion: $('#gx-desc', el).value.trim(), monto, local: $('#gx-local', el).value.trim(),
       grupoId: existing?.grupoId || null, origen: existing?.origen || 'manual',
       ...((link || existing?.vencimientoId) ? { vencimientoId: link ? link.id : existing.vencimientoId } : {}),   // qué alerta originó el gasto
+      ...(noReinicia.length || existing?.noReinicia ? { noReinicia } : {}),
       ...recF
     };
     const eid = await store.save('expenses', xdoc);
@@ -2316,12 +2335,15 @@ function openVisitModal() {
     $('#vs-otros', el).append(r); $('input[name=t]', r).focus();
   });
   el.addEventListener('input', mostrar);
+  let odoOk = null;
   $('#vs-form', el).addEventListener('submit', async ev => {
     ev.preventDefault();
     const err = m => { const p = $('#vs-error', el); p.textContent = m; p.hidden = !m; };
     const fecha = $('#vs-fecha', el).value, odoRaw = $('#vs-odo', el).value.trim(), odo = odoRaw ? parseKm(odoRaw) : null;
     if (!isValidDate(fecha)) return err('Ingresá una fecha válida.');
     if (odoRaw && !(odo > 0)) return err('El odómetro debe ser un número mayor a 0.');
+    const salto = avisoOdo(odo, fecha);
+    if (salto && odoOk !== odo) { odoOk = odo; return err(salto); }
     const pay = readPayFields(el, 'vs'); if (pay.error) return err(pay.error);
     const suelto = SERVICE_ITEMS.find((a, i) => !$('#vs-c-' + i, el).checked && $('#vs-p-' + i, el).value.trim() !== '');
     if (suelto) return err(`Pusiste un precio en «${suelto.label}» pero no está tildado: tildalo o borrá el precio.`);
@@ -2744,7 +2766,7 @@ function bindEvents() {
     if (t && actions[t.dataset.action]) actions[t.dataset.action](t, e);
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && modal) { closeModal(); return; }
+    if (e.key === 'Escape' && modal) { if (puedeDescartar()) closeModal(); return; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-action]')) { e.preventDefault(); e.target.click(); return; }
     if (e.key === 'Tab' && modal) {   // foco atrapado dentro del modal
       const f = $$('button,input,select,textarea,summary,[href]', modal.el).filter(x => !x.disabled && x.offsetParent !== null);
@@ -2766,6 +2788,7 @@ const TABS = { resumen: 'Resumen', cargas: 'Cargas', gastos: 'Gastos', metricas:
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const tab = Object.hasOwn(TABS, h) ? h : 'resumen';
+  if (tab !== state.ui.tab && !puedeDescartar()) { history.pushState(null, '', '#/' + state.ui.tab); return; }   // sigue en el formulario
   if (tab !== state.ui.tab) closeModal(true, true);   // nunca queda un modal abierto sobre otra pestaña
   const keys = Object.keys(TABS), dx = keys.indexOf(tab) > keys.indexOf(state.ui.tab) ? 14 : keys.indexOf(tab) < keys.indexOf(state.ui.tab) ? -14 : 0;
   state.ui.tab = tab;
