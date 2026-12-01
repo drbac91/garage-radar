@@ -933,6 +933,7 @@ function startSession() {
   const onErr = e => { showGlobalError(friendlyError(e)); toast(friendlyError(e), 'err'); };
   ['refuels', 'expenses', 'settings'].forEach(n => {
     unsubs.push(store.subscribe(n, (data, fromCache) => {
+      const first = !state.loaded[n];
       state[n] = data; state.loaded[n] = true; scheduleRender();
       if (n === 'settings') settingsFresh = !fromCache;
       if (n === 'settings' && !fromCache) {   // una caché vieja no debe pisar lo que otro dispositivo ya migró
@@ -943,6 +944,7 @@ function startSession() {
       // Seguro de repetir: serviceCounters solo avanza y devuelve {} cuando no hay nada nuevo. Solo con ajustes del
       // servidor: comparar contra una caché vieja podría pisar un valor más nuevo cargado desde otro dispositivo.
       if (n === 'settings' && settingsFresh) { refreshIpc(); flushOutbox(); }
+      if (n === 'expenses' && first && settingsFresh) flushOutbox();   // fzPull espera a los gastos: si los ajustes llegaron antes, recién ahora puede leer
       if (settingsFresh && state.loaded.expenses) {
         const cp = serviceCounters(state.expenses, state.settings || {});
         if (Object.keys(cp).length) store.saveSettings(cp);
@@ -1098,6 +1100,7 @@ let fzPulling = false, fzResumen = '';
 async function fzPull(fetchFn = fetch) {
   const link = lsGet(FZ_LINK, null);
   if (!link || !store || fzPulling || (DEMO && fetchFn === fetch)) return;
+  if (!state.loaded.expenses || !state.loaded.settings) return;   // sin eso no sabe qué ya tiene: perdería anulaciones y pisaría ediciones
   fzPulling = true;
   try {
     const h = { Authorization: 'Bearer ' + link.token };

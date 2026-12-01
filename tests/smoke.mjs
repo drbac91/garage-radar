@@ -1083,6 +1083,28 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Finanzas: no procesa el buzón antes de cargar los gastos (una anulación se perdía)', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const r = await page.evaluate(async () => {
+        const g = window.__garage, kb = new Uint8Array(32).fill(7), pedidos = [];
+        localStorage.setItem('gr_fz_link', JSON.stringify({ url: 'https://buzon.example', k: g.b64u(kb), token: 'T'.repeat(40) }));
+        await g.store.save('expenses', { id: 'fz-mov1', fecha: '2026-10-01T12:00:00', odometro: null, categoria: 'OTROS', tipo: 'Peajes', monto: 100, origen: 'finanzas' });
+        await new Promise(r => setTimeout(r, 50));
+        const sobre = await g.cifrarSobre(kb, 'salida', new TextEncoder().encode(JSON.stringify({ v: 1, origen: 'finanzas', evento: 'anula', id: 'fz-mov1-r1', gasto: 'fz-mov1', rev: 1 })), 'fz-mov1-r1');
+        const fake = async (url, o = {}) => { pedidos.push(o.method || 'GET'); return { ok: true, status: 200, json: async () => [sobre] }; };
+        const antes = g.state.expenses; g.state.expenses = []; g.state.loaded.expenses = false;   // como al abrir: ajustes listos, gastos todavía no
+        await g.fzPull(fake);
+        const sinCargar = [...pedidos];
+        g.state.expenses = antes; g.state.loaded.expenses = true;
+        await g.fzPull(fake);
+        await new Promise(r => setTimeout(r, 50));
+        return [sinCargar, pedidos, g.state.expenses.length];
+      });
+      eq(r, [[], ['GET', 'DELETE'], 0], 'sin gastos cargados no toca el buzón; después aplica la anulación');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();
