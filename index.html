@@ -1433,7 +1433,7 @@ function buildJsonPlan(text) {
   const plan = { source: 'Respaldo JSON', refuels: [], expenses: [], settings: j.settings && typeof j.settings === 'object' ? j.settings : null, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
   j.refuels.forEach((r, i) => {
     const d = { id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: Number(r.odometro), combustible: r.combustible,
-      grado: r.grado || null, volumen: Number(r.volumen), costoTotal: Number(r.costoTotal), ...(Number(r.precioUnitario) > 0 ? { precioUnitario: Number(r.precioUnitario) } : {}), lleno: !!r.lleno, estacion: String(r.estacion || ''), notas: String(r.notas || ''), origen: r.origen || 'manual' };
+      grado: r.grado || null, volumen: Number(r.volumen), costoTotal: Number(r.costoTotal), ...(Number(r.precioUnitario) > 0 ? { precioUnitario: Number(r.precioUnitario) } : {}), lleno: !!r.lleno, estacion: String(r.estacion || ''), notas: String(r.notas || ''), origen: r.origen || 'manual', ...payFieldsOf(r) };
     const err = checkRefuel(d); err ? plan.rejected.push({ section: 'Refuelling', fila: i + 1, motivo: err }) : plan.refuels.push(d);
   });
   j.expenses.forEach((r, i) => {
@@ -1441,12 +1441,14 @@ function buildJsonPlan(text) {
     const d = { id: typeof r.id === 'string' && r.id ? r.id : 'js_' + hash53(JSON.stringify(r)), fecha: String(r.fecha || ''), odometro: odo, categoria: r.categoria,
       tipo: String(r.tipo || ''), descripcion: String(r.descripcion || ''), monto: Number(r.monto), local: String(r.local || ''), grupoId: r.grupoId || null, origen: r.origen || 'manual',
       ...(typeof r.vencimientoId === 'string' && (alertById(r.vencimientoId) || r.vencimientoId === 'seguro') ? { vencimientoId: r.vencimientoId } : {}),
-      ...recFieldsOf(r) };
+      ...recFieldsOf(r), ...payFieldsOf(r) };
     const err = checkExpense(d); err ? plan.rejected.push({ section: 'Expense', fila: i + 1, motivo: err }) : plan.expenses.push(d);
   });
   return finishPlan(plan);
 }
 
+// Cuenta y cuotas del respaldo, validadas. Un registro viejo sin esos campos queda sin ellos.
+const payFieldsOf = r => 'cuenta' in r ? { cuenta: typeof r.cuenta === 'string' && r.cuenta.trim() ? r.cuenta.slice(0, 60) : null, cuotas: intIn(r.cuotas, 1, 72, 1) } : {};
 // Campos de pago recurrente de un gasto (ADR §3), validados: lo que no cumple el formato se descarta.
 function recFieldsOf(r) {
   if (typeof r.recurrenteId !== 'string' || !REC_TIPOS[r.recurrenteId]) return {};

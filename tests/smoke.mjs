@@ -1070,6 +1070,19 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Respaldo JSON: restaurar conserva cuenta y cuotas, y descarta las inválidas', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const r = await page.evaluate(async () => {
+        const g = window.__garage, rf = { fecha: '2026-10-01T10:00:00', odometro: 1000, combustible: 'GNC', volumen: 10, costoTotal: 9000, lleno: true }, ex = { fecha: '2026-10-01T10:00:00', odometro: null, categoria: 'OTROS', tipo: 'Peaje', monto: 500 };
+        await g.executePlan(g.buildJsonPlan(JSON.stringify({ app: 'garage-radar', version: 1, settings: null, refuels: [{ ...rf, id: 'a1', cuenta: 'Visa', cuotas: 3 }, { ...rf, id: 'a2' }], expenses: [{ ...ex, id: 'b1', cuenta: 'Mercado Pago', cuotas: 1 }, { ...ex, id: 'b2', cuenta: null, cuotas: 1 }, { ...ex, id: 'b3', cuenta: { x: 1 }, cuotas: 999 }] })));
+        await new Promise(r => setTimeout(r, 50));
+        return [...g.state.refuels, ...g.state.expenses].map(x => [x.id, 'cuenta' in x ? x.cuenta : 'sin campo', x.cuotas ?? null]);
+      });
+      eq(r, [['a1', 'Visa', 3], ['a2', 'sin campo', null], ['b1', 'Mercado Pago', 1], ['b2', null, 1], ['b3', null, 1]], 'cuenta y cuotas restauradas');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();
