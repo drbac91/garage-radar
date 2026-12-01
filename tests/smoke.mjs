@@ -1199,6 +1199,18 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Cambio de día: al volver a la app los vencimientos se recalculan', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await saveSettings(page, { vencimientos: { vtv: '2026-11-20' } }); await settle(page); await goTab(page, 'vencimientos');
+      const dias = () => page.locator('#radar-list [data-id=vtv] .alert-big').textContent();
+      eq(await dias(), '15días', 'el 05/11');
+      await page.clock.setFixedTime(new Date('2026-11-07T08:00:00'));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(150);
+      eq(await dias(), '13días', 'el 07/11 al volver, sin recargar');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();

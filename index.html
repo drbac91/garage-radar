@@ -2756,6 +2756,7 @@ function bindEvents() {
   });
   $('#file-import').addEventListener('change', e => handleImportFile(e.target.files[0]));
   window.addEventListener('hashchange', route);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleRender(); });   // si cambió el día con la app abierta, los días restantes se actualizan
   window.addEventListener('online', () => { state.online = true; scheduleRender(); flushOutbox(); });
   window.addEventListener('offline', () => { state.online = false; scheduleRender(); });
 }
