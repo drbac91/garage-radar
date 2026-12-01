@@ -1074,7 +1074,7 @@ async function main() {
       const { ctx, page, errors } = await openDemo(browser, base);
       const r = await page.evaluate(async () => {
         const g = window.__garage, rf = { fecha: '2026-10-01T10:00:00', odometro: 1000, combustible: 'GNC', volumen: 10, costoTotal: 9000, lleno: true }, ex = { fecha: '2026-10-01T10:00:00', odometro: null, categoria: 'OTROS', tipo: 'Peaje', monto: 500 };
-        await g.executePlan(g.buildJsonPlan(JSON.stringify({ app: 'garage-radar', version: 1, settings: null, refuels: [{ ...rf, id: 'a1', cuenta: 'Visa', cuotas: 3 }, { ...rf, id: 'a2' }], expenses: [{ ...ex, id: 'b1', cuenta: 'Mercado Pago', cuotas: 1 }, { ...ex, id: 'b2', cuenta: null, cuotas: 1 }, { ...ex, id: 'b3', cuenta: { x: 1 }, cuotas: 999 }] })));
+        await g.executePlan(g.buildJsonPlan(JSON.stringify({ app: 'garage-radar', version: 1, settings: null, refuels: [{ ...rf, id: 'a1', cuenta: 'Visa', cuotas: 3 }, { ...rf, id: 'a2' }], expenses: [{ ...ex, id: 'b1', cuenta: 'Mercado Pago', cuotas: 1 }, { ...ex, id: 'b2', cuenta: null, cuotas: 1 }, { ...ex, id: 'b3', cuenta: { x: 1 }, cuotas: 999 }, 'fila rota'] })));
         await new Promise(r => setTimeout(r, 50));
         return [...g.state.refuels, ...g.state.expenses].map(x => [x.id, 'cuenta' in x ? x.cuenta : 'sin campo', x.cuotas ?? null]);
       });
@@ -1092,10 +1092,10 @@ async function main() {
         await new Promise(r => setTimeout(r, 50));
         const sobre = await g.cifrarSobre(kb, 'salida', new TextEncoder().encode(JSON.stringify({ v: 1, origen: 'finanzas', evento: 'anula', id: 'fz-mov1-r1', gasto: 'fz-mov1', rev: 1 })), 'fz-mov1-r1');
         const fake = async (url, o = {}) => { pedidos.push(o.method || 'GET'); return { ok: true, status: 200, json: async () => [sobre] }; };
-        const antes = g.state.expenses; g.state.expenses = []; g.state.loaded.expenses = false;   // como al abrir: ajustes listos, gastos todavía no
+        const antes = g.state.expenses; g.state.expenses = []; g.state.fresh.expenses = false;   // como al abrir: gastos de una caché vieja, el servidor todavía no respondió
         await g.fzPull(fake);
         const sinCargar = [...pedidos];
-        g.state.expenses = antes; g.state.loaded.expenses = true;
+        g.state.expenses = antes; g.state.fresh.expenses = true;
         await g.fzPull(fake);
         await new Promise(r => setTimeout(r, 50));
         return [sinCargar, pedidos, g.state.expenses.length];
@@ -1172,7 +1172,7 @@ async function main() {
     await test('Odómetro con decimales: 216188,5 no se guarda como 2161885', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       await page.evaluate(() => { location.hash = '#/cargas'; });
-      for (const [txt, km] of [['216188,5', 216188], ['216.188', 216188], ['216.189,5', 216189], ['216 190', 216190], ['216191.25', 216191]]) {
+      for (const [txt, km] of [['216188,5', 216188], ['216.188', 216188], ['216.189,5', 216189], ['216 190', 216190], ['216191.25', 216191], ['216192,5 km', 216192]]) {
         await page.locator('#fab').click(); await page.locator('[data-action=quick-refuel]').click();
         await page.locator('#fl-odo').fill(txt); await page.locator('#fl-vol').fill('10'); await page.locator('#fl-costo').fill('9000');
         await page.locator('#fl-submit').click(); await page.locator('#fl-form').waitFor({ state: 'detached' }); await settle(page);
@@ -1192,7 +1192,11 @@ async function main() {
       assert((await page.locator('.toast').last().textContent()).includes('cargando'), 'avisa que faltan datos');
       await page.locator('#file-import').setInputFiles(path.join(FIX, 'backup-mini.json')); await page.waitForTimeout(300);
       eq(await page.locator('#imp-go').count(), 0, 'no abre la vista previa');
-      await page.evaluate(() => { window.__garage.state.loaded.expenses = true; });
+      // Sin red y con la caché vacía, Firestore da las colecciones por cargadas: tampoco se exporta.
+      await page.evaluate(() => { const s = window.__garage.state; s.loaded.expenses = true; s.fresh.expenses = false; });
+      await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
+      eq(bajadas, 0, 'caché vacía sin respuesta del servidor');
+      await page.evaluate(() => { window.__garage.state.fresh.expenses = true; });
       await page.locator('[data-action=export]').click(); await page.waitForTimeout(300);
       eq(bajadas, 1, 'con los datos cargados exporta');
       eq(errors, [], 'errores de consola');
@@ -1213,6 +1217,7 @@ async function main() {
 
     await test('iOS: un texto largo no desborda Gastos, los precios de la visita no hacen zoom y los campos de mes no invaden la columna', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
+      eq(await page.locator('[data-view=cargas] .card-head').evaluate(e => getComputedStyle(e).flexWrap), 'nowrap', 'las otras cabeceras no cambian');
       await goTab(page, 'gastos');
       eq(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'el encabezado de Gastos entra en 390 px');
       await page.evaluate(() => window.__garage.store.save('expenses', { fecha: '2026-11-01T10:00:00', odometro: 215000, categoria: 'OTROS', tipo: 'Peaje', descripcion: 'A'.repeat(200), local: 'B'.repeat(80), monto: 1, grupoId: null, origen: 'manual' }));

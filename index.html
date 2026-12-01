@@ -59,7 +59,7 @@ button{cursor:pointer}
   .tabbar a{flex:1;flex-direction:row;justify-content:center;gap:8px;font-size:13.5px;letter-spacing:0;padding:10px 8px}
 }
 .card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 10px 30px rgba(0,0,0,.28)}
-.card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 .card-title{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .card-title .ico{color:var(--blue)}
 .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -423,7 +423,7 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
     <div class="view" data-view="gastos" hidden>
     <!-- Gastos -->
     <section class="card rounded-2xl" aria-labelledby="t-exp">
-      <div class="card-head">
+      <div class="card-head" style="flex-wrap:wrap">
         <h2 class="card-title" id="t-exp"><span data-icon="wrench"></span>Gastos</h2>
         <span style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" type="button" data-action="new-visit">Visita al taller</button><button class="btn btn-primary btn-sm" type="button" data-action="new-expense"><span data-icon="plus" data-size="16"></span>Nuevo gasto</button></span>
       </div>
@@ -728,7 +728,7 @@ function parseNum(s) {
   return /^-?\d*\.?\d+$/.test(s) ? Number(s) : NaN;
 }
 // Entero: descarta miles y decimales ("216.188", "216188,5"). Uno o dos dígitos tras el separador final son decimales.
-const parseKm = s => { const d = String(s ?? '').trim().replace(/[.,]\d{1,2}$/, '').replace(/[^\d]/g, ''); return d ? parseInt(d, 10) : NaN; };
+const parseKm = s => { const d = String(s ?? '').replace(/[^\d.,]/g, '').replace(/[.,]\d{1,2}$/, '').replace(/[^\d]/g, ''); return d ? parseInt(d, 10) : NaN; };
 // Número del CSV de Drivvo (punto decimal, sin separador de miles).
 const csvNum = s => { s = String(s ?? '').trim(); return s === '' ? NaN : Number(s); };
 
@@ -806,6 +806,7 @@ function showGlobalError(msg) {
 const state = {
   user: null, refuels: [], expenses: [], settings: {},
   loaded: { refuels: false, expenses: false, settings: false },
+  fresh: { refuels: false, expenses: false, settings: false },   // lo último que llegó es del servidor, no de la caché
   online: navigator.onLine, pending: false,
   ui: { win: 12, fuel: 'GNC', cat: 'ALL', fuelLimit: 15, gxLimit: 20, expanded: new Set(), editRefuel: null, lleno: true, flOrder: [], flPre: null, flFuel: 'GNC', flArmed: null, tab: 'resumen', grpOpen: new Map() }
 };
@@ -894,7 +895,7 @@ function createFirestoreStore(uid) {
       }
       return fsM.onSnapshot(col(n), meta, s => {
         state.pending = s.metadata.hasPendingWrites;
-        cb(s.docs.map(d => ({ ...d.data(), id: d.id })));
+        cb(s.docs.map(d => ({ ...d.data(), id: d.id })), s.metadata.fromCache);
       }, onErr);
     },
     // Las escrituras puntuales no esperan al servidor: la UI se actualiza por caché local.
@@ -926,14 +927,13 @@ function createFirestoreStore(uid) {
 
 function startSession() {
   stopSession();
-  state.loaded = { refuels: false, expenses: false, settings: false }; settingsFresh = false;
+  state.loaded = { refuels: false, expenses: false, settings: false }; state.fresh = { refuels: false, expenses: false, settings: false };
   state.refuels = []; state.expenses = []; state.settings = {};
   const onErr = e => { showGlobalError(friendlyError(e)); toast(friendlyError(e), 'err'); };
   ['refuels', 'expenses', 'settings'].forEach(n => {
     unsubs.push(store.subscribe(n, (data, fromCache) => {
-      const first = !state.loaded[n];
-      state[n] = data; state.loaded[n] = true; scheduleRender();
-      if (n === 'settings') settingsFresh = !fromCache;
+      const llego = !state.fresh[n] && !fromCache;
+      state[n] = data; state.loaded[n] = true; state.fresh[n] = !fromCache; scheduleRender();
       if (n === 'settings' && !fromCache) {   // una caché vieja no debe pisar lo que otro dispositivo ya migró
         const patch = migrateSettings(data);
         if (Object.keys(patch).length) store.saveSettings(patch);
@@ -941,9 +941,9 @@ function startSession() {
       // Contadores desde el historial al abrir: así los ítems nuevos del catálogo toman los gastos ya cargados.
       // Seguro de repetir: serviceCounters solo avanza y devuelve {} cuando no hay nada nuevo. Solo con ajustes del
       // servidor: comparar contra una caché vieja podría pisar un valor más nuevo cargado desde otro dispositivo.
-      if (n === 'settings' && settingsFresh) { refreshIpc(); flushOutbox(); }
-      if (n === 'expenses' && first && settingsFresh) flushOutbox();   // fzPull espera a los gastos: si los ajustes llegaron antes, recién ahora puede leer
-      if (settingsFresh && state.loaded.expenses) {
+      if (n === 'settings' && state.fresh.settings) { refreshIpc(); flushOutbox(); }
+      if (n === 'expenses' && llego && state.fresh.settings) flushOutbox();   // fzPull espera a los gastos: si los ajustes llegaron antes, recién ahora puede leer
+      if (state.fresh.settings && state.loaded.expenses) {
         const cp = serviceCounters(state.expenses, state.settings || {});
         if (Object.keys(cp).length) store.saveSettings(cp);
       }
@@ -951,7 +951,6 @@ function startSession() {
   });
   scheduleRender();
 }
-let settingsFresh = false;
 
 // IPC mensual (variación %) de la API pública que ya usa Finanzas; no se envía ningún dato del usuario.
 // Se guarda en settings.ipc {AAAA-MM: valor} y se refresca como mucho una vez por semana. Sin red: se usa lo guardado.
@@ -1098,7 +1097,7 @@ let fzPulling = false, fzResumen = '';
 async function fzPull(fetchFn = fetch) {
   const link = lsGet(FZ_LINK, null);
   if (!link || !store || fzPulling || (DEMO && fetchFn === fetch)) return;
-  if (!state.loaded.expenses || !state.loaded.settings) return;   // sin eso no sabe qué ya tiene: perdería anulaciones y pisaría ediciones
+  if (!state.fresh.expenses || !state.fresh.settings) return;   // sin eso no sabe qué ya tiene: perdería anulaciones y pisaría ediciones
   fzPulling = true;
   try {
     const h = { Authorization: 'Bearer ' + link.token };
@@ -1449,7 +1448,7 @@ function buildJsonPlan(text) {
 }
 
 // Cuenta y cuotas del respaldo, validadas. Un registro viejo sin esos campos queda sin ellos.
-const payFieldsOf = r => 'cuenta' in r ? { cuenta: typeof r.cuenta === 'string' && r.cuenta.trim() ? r.cuenta.slice(0, 60) : null, cuotas: intIn(r.cuotas, 1, 72, 1) } : {};
+const payFieldsOf = r => r.cuenta !== undefined ? { cuenta: typeof r.cuenta === 'string' && r.cuenta.trim() ? r.cuenta.slice(0, 60) : null, cuotas: intIn(r.cuotas, 1, 72, 1) } : {};
 // Campos de pago recurrente de un gasto (ADR §3), validados: lo que no cumple el formato se descarta.
 function recFieldsOf(r) {
   if (typeof r.recurrenteId !== 'string' || !REC_TIPOS[r.recurrenteId]) return {};
@@ -1537,7 +1536,8 @@ function download(filename, text, type = 'application/json') {
   a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const faltaCargar = () => !allLoaded() && (toast('Todavía se están cargando tus datos: probá en unos segundos.', 'err'), true);
+// Sin red, Firestore da por cargada una caché vacía: exportar la acepta solo si trae datos; importar necesita lo del servidor.
+const faltaCargar = (estricto = false) => (!allLoaded() || ['refuels', 'expenses'].some(n => !state.fresh[n] && (estricto || !state[n].length))) && (toast('Todavía se están cargando tus datos: revisá la conexión y probá de nuevo.', 'err'), true);
 function exportBackup() {
   if (faltaCargar()) return;   // si no, baja un respaldo vacío o incompleto
   const payload = { app: 'garage-radar', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, refuels: state.refuels, expenses: state.expenses };
@@ -1546,7 +1546,7 @@ function exportBackup() {
 }
 
 async function handleImportFile(file) {
-  if (!file || faltaCargar()) return;   // sin los datos, los duplicados se verían como nuevos y pisarían lo editado
+  if (!file || faltaCargar(true)) return;   // sin los datos, los duplicados se verían como nuevos y pisarían lo editado
   try {
     const text = await file.text();
     const isJson = /\.json$/i.test(file.name) || /^\s*[{[]/.test(text);
