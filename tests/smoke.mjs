@@ -1169,6 +1169,19 @@ async function main() {
       await ctx.close();
     });
 
+    await test('Odómetro con decimales: 216188,5 no se guarda como 2161885', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(() => { location.hash = '#/cargas'; });
+      for (const [txt, km] of [['216188,5', 216188], ['216.188', 216188], ['216.189,5', 216189], ['216 190', 216190], ['216191.25', 216191]]) {
+        await page.locator('#fab').click(); await page.locator('[data-action=quick-refuel]').click();
+        await page.locator('#fl-odo').fill(txt); await page.locator('#fl-vol').fill('10'); await page.locator('#fl-costo').fill('9000');
+        await page.locator('#fl-submit').click(); await page.locator('#fl-form').waitFor({ state: 'detached' }); await settle(page);
+        eq(await page.evaluate(() => Math.max(...window.__garage.state.refuels.map(r => r.odometro))), km, txt);
+      }
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('window.__garage no existe fuera de ?demo=1', async () => {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();
