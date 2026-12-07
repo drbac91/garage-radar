@@ -317,10 +317,10 @@
 **Agente / Modelo:** security-auditor / Opus
 **Descripción:** Auditar `index.html`, `firestore.rules` y la configuración de Firebase/Pages: XSS (uso de `esc`, `innerHTML`), importaciones, reglas, CDN, claves expuestas, service worker. Entregar `tasks/security-report.md` priorizado (alto/medio/bajo) sin modificar código.
 **Criterios de aceptación:**
-- [ ] Cada hallazgo tiene severidad, ubicación (archivo:línea) y arreglo sugerido.
-- [ ] Confirma o descarta los riesgos conocidos: CDN de Tailwind (:10), falta de CSP, reglas sin validación, `Object.assign` sin lista blanca (:1080).
+- [x] Cada hallazgo tiene severidad, ubicación (archivo:línea) y arreglo sugerido.
+- [x] Confirma o descarta los riesgos conocidos: CDN de Tailwind (:10), falta de CSP, reglas sin validación, `Object.assign` sin lista blanca (:1080).
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (no cambia; auditoría solamente)
+- [x] `node tests/smoke.mjs` (no cambia; auditoría solamente)
 - [ ] Revisión manual: Bryan lee el resumen ejecutivo del informe.
 **Dependencias:** Ninguna
 **Archivos probables:** `tasks/security-report.md`
