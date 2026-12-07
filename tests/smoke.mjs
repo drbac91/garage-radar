@@ -159,7 +159,7 @@ async function main() {
       await ctx.close();
     });
 
-    await test('T3.2 import Wallet: vincula el seguro de Drivvo, UTC−3, ajuste en el mismo período, dudosa, sin notas; reimportar no duplica', async () => {
+    await test('T3.2 import Wallet: vincula el seguro de Drivvo, UTC−3, cuota adelantada y ajuste, dudosa, sin notas; reimportar no duplica', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
       await settle(page);
@@ -173,8 +173,8 @@ async function main() {
         ['2026-04-06T09:00:00', 'seguro', 48900, 'nueva', 'cuota', '2026-04'],
         ['2026-04-15T15:00:00', 'patente', 18500, 'nueva', 'cuota', '2026-04'],
         ['2026-04-15T15:00:00', 'patente', 18500, 'nueva', 'ajuste', '2026-04'],
-        ['2026-04-30T21:13:14', 'seguro', 52300, 'nueva', 'ajuste', '2026-04'],   // 2026-05-01T00:13Z es 30/04 en Argentina
-        ['2026-05-20T12:00:00', 'seguro', 1333, 'nueva', 'cuota', '2026-05'],
+        ['2026-04-30T21:13:14', 'seguro', 52300, 'nueva', 'cuota', '2026-05'],   // 2026-05-01T00:13Z es 30/04 en Argentina; abril ya está pago → cuota de mayo
+        ['2026-05-20T12:00:00', 'seguro', 1333, 'nueva', 'ajuste', '2026-05'],   // pago chico en un mes ya cubierto: ajuste
         ['2026-06-06T11:00:00', 'seguro', 52300, 'dudosa', null, '2026-06']
       ], 'filas del plan');
       eq(plan.rejected, ['monto 0'], 'rechazadas');
@@ -200,7 +200,7 @@ async function main() {
           seguro: g.recPayments({ id: 'seguro' }).map(p => [p.periodo, p.clase, p.monto]) }; });
       eq(after.dv, [45000, '2026-03-05T10:00:00', 'seguro', '2026-03', 'cuota'], 'el gasto de Drivvo queda vinculado sin cambiar monto ni fecha');
       eq(after.wallet, 6, 'gastos nuevos de Wallet');
-      eq(after.seguro, [['2026-03', 'cuota', 45000], ['2026-04', 'cuota', 48900], ['2026-04', 'ajuste', 52300], ['2026-05', 'cuota', 1333], ['2026-06', 'cuota', 52300]], 'pagos del seguro');
+      eq(after.seguro, [['2026-03', 'cuota', 45000], ['2026-04', 'cuota', 48900], ['2026-05', 'cuota', 52300], ['2026-05', 'ajuste', 1333], ['2026-06', 'cuota', 52300]], 'pagos del seguro');
 
       const again = await page.evaluate(t => { const p = window.__garage.buildWalletPlan(t); return { nuevos: p.newExpenses.length, links: p.links.length, dupes: p.dupes }; }, wl);
       eq(again, { nuevos: 0, links: 0, dupes: 7 }, 'reimportación');
@@ -221,6 +221,20 @@ async function main() {
       await settle(page);
       await page.evaluate(t => { const g = window.__garage; g.showPlanPreview(g.buildDrivvoPlan(t)); }, drivvo);
       assert(await page.locator('#imp-wl-orden').isVisible(), 'falta el aviso de orden Drivvo → Wallet');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T3.2 Wallet: fechas sin zona o sin hora, cuota pagada antes de fin de mes, categorías ajenas, y "Impuestos" de Drivvo se cruza con la patente', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(() => window.__garage.store.writeMany('expenses', [{ id: 'dv_imp', fecha: '2026-04-14T09:00:00', odometro: null, categoria: 'TRAMITES', tipo: 'Impuestos', descripcion: '', monto: 18450, local: '', grupoId: null, origen: 'drivvo' }]));
+      await settle(page);
+      const csv = 'category,amount,type,date\nPatente,-18500,Gasto,2026-04-15 02:00:00\nSeguro,-50000,Gasto,2026-05-01\nSeguro,-50000,Gasto,2026-06-01T00:13:00Z\nSeguro,-1000,Gasto,2026-06-15T15:00:00Z\nSeguros,-9000,Gasto,2026-06-16T15:00:00Z\nImpuestos,-9000,Gasto,2026-06-16T15:00:00Z\n';
+      const r = await page.evaluate(t => { const p = window.__garage.buildWalletPlan(t); return { filas: p.filas.map(f => [f.fecha, f.accion, f.con || null, f.periodo, f.clase || null]), ign: p.ignoradas }; }, csv);
+      eq(r.filas, [['2026-04-14T23:00:00', 'vincula', 'dv_imp', '2026-04', 'cuota'], ['2026-05-01T12:00:00', 'nueva', null, '2026-05', 'cuota'],
+        ['2026-05-31T21:13:00', 'nueva', null, '2026-06', 'cuota'],   // mayo ya pagado y junio libre: es la cuota de junio pagada el 31/05 a la noche
+        ['2026-06-15T12:00:00', 'nueva', null, '2026-06', 'ajuste']], 'fechas, períodos y cruce con Impuestos');
+      eq(r.ign, { Seguros: 1, Impuestos: 1 }, '"Seguros" e "Impuestos" de Wallet no son del auto');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });

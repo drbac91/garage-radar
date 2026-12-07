@@ -17,14 +17,17 @@
 Wallet guarda en UTC. Se pasa a hora de Argentina restando 3 horas (UTC−3 fijo, sin horario de verano desde 2009) y recién ahí se toma el día:
 
 - `fecha` del gasto = fecha y hora locales (`2025-06-30T21:13:14`).
+- Una fecha sin zona horaria se toma como UTC; una fecha sin hora ya es el día local (se guarda a las 12:00).
 - `periodo` = mes de esa fecha local. `2025-07-01T00:13Z` → `2025-06-30` → período `2025-06`.
 
 ## 3. Mapeo de categorías
 
+Por **nombre exacto** (sin mayúsculas ni tildes), nunca por "contiene": el export completo de Wallet trae `Seguros` (75 filas) e `Impuestos` (67) que no son del auto, y `Reembolsos (impuesto, compra)`.
+
 | `category` (normalizada) | Recurrente | En la vista previa |
 |---|---|---|
-| contiene `seguro` (`Seguro`, `Seguro del vehículo`) | `seguro` | tildada |
-| contiene `patente` o `impuesto` | `patente` | tildada |
+| `seguro`, `seguro del vehiculo`, `seguro de vehiculo`, `seguro automotor`, `vehicle insurance` | `seguro` | tildada |
+| `patente`, `impuesto automotor`, `impuestos del vehiculo` | `patente` | tildada |
 | `mensuales` | `seguro` | **dudosa: destildada**; Bryan elige cuáles entran |
 | cualquier otra | — | ignorada; se informa la cantidad por categoría |
 
@@ -40,7 +43,7 @@ Cada fila que entra es un gasto `TRAMITES`, `tipo` = "Seguro" o "Patente", `orig
 
 Un pago de Wallet **coincide** con un gasto existente si se cumplen las tres:
 
-1. El gasto es del mismo recurrente: tiene ese `recurrenteId` (o `vencimientoId: 'seguro'`), o no tiene vínculo y su `tipo` cumple la expresión del recurrente (`/seguro/`, `/patente|impuesto (al )?automotor/`). Vale para cualquier origen: Drivvo, carga manual o Finanzas.
+1. El gasto es del mismo recurrente: tiene ese `recurrenteId` (o `vencimientoId: 'seguro'`), o no tiene vínculo y su `tipo` contiene `seguro` o, para la patente, `patente` o `impuesto` (así "Impuestos" de Drivvo también se cruza; es más amplio que la expresión del recurrente porque acá además se exigen fecha y monto). Vale para cualquier origen: Drivvo, carga manual o Finanzas.
 2. Fecha: `|día local de Wallet − día del gasto| ≤ 5`.
 3. Monto: `|monto Wallet − monto gasto| ≤ 1 %` del monto de Wallet.
 
@@ -55,8 +58,15 @@ Un pago de Wallet **coincide** con un gasto existente si se cumplen las tres:
 | Coincide con un gasto que ya tiene `recurrenteId` | ya está | nada (por eso reimportar después de vincular no hace nada) |
 | No coincide | **nueva** | gasto `wl_…` |
 
-**`clase`:** la primera cuota de un período es `cuota`. Si el período ya tiene una cuota del mismo recurrente (en la app o antes en el mismo archivo), la siguiente entra como `ajuste`: suma al gasto pero no cubre el período dos veces ni entra en la variación. Cubre los casos reales de feb-2023 (cuota + diferencia de póliza) y de dos patentes el mismo día. Si en realidad era una cuota atrasada, se corrige editando el pago.
+**Período y `clase`** (`asignarPeriodos`, en orden de fecha):
 
+1. Si el período (mes local) todavía no tiene cuota del recurrente, en la app o antes en el archivo: **cuota** de ese mes.
+2. Si ya tiene, el recurrente es mensual (seguro), el monto es al menos la mitad de esa cuota y el **mes siguiente** queda libre (sin cuota en la app ni otro pago de al menos la mitad más adelante en el archivo): **cuota del mes siguiente**, pagada antes. Es el caso real del 30/06/2025 a la noche (julio) y del 31/07/2024 (agosto).
+3. En cualquier otro caso: **ajuste**. Suma al gasto, pero no cubre el período dos veces ni entra en la variación. Casos reales: feb-2023 (diferencia de póliza de $1.333), jul-2022, sep-2023 y las dos patentes del mismo día de abr-2022.
+
+La vista previa marca "cuota de <mes>" cuando el período no es el mes de la fecha. Lo que no encaje se corrige editando el pago.
+
+**Validado con el CSV real (07/12/2026, sin copiarlo):** 55 de seguro + 16 de patente + 3 dudosas; con el export completo de Wallet (10.552 filas) entran las mismas 74 y no se cuela ninguna de `Seguros` ni `Impuestos`. Quedan 2 cuotas movidas al mes siguiente, 4 ajustes y 3 meses sin cuota de seguro (may-2022, mar-2023, feb-2024; este último lo cubre una dudosa si se tilda).
 ## 6. Vista previa
 
 La vista previa de siempre (`showPlanPreview` + `finishPlan`) con una sección Wallet:
@@ -81,7 +91,7 @@ Acción única en Ajustes, en la tarjeta de pagos recurrentes. Recorre los gasto
 
 | Caso | Resultado |
 |---|---|
-| Dos pagos de seguro en la misma semana, montos parecidos | Desempate uno a uno (§5); el que no tiene par entra como nuevo y, si cae en un período ya cubierto, como `ajuste` |
+| Dos pagos de seguro en la misma semana, montos parecidos | Desempate uno a uno (§5); el que no tiene par entra como nuevo, con la regla de período de §5 |
 | Monto 0 | Rechazada ("monto 0") |
 | Pago a las 00:13 UTC del día 1 | Período del mes anterior (§2) |
 | Mismo archivo importado dos veces | Todo "ya está" |

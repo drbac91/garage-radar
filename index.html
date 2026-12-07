@@ -1458,27 +1458,53 @@ const csvHeaderLine = text => (text.charCodeAt(0) === 0xFEFF ? text.slice(1) : t
 // Separador del encabezado: el que más aparece entre ; , y tab.
 const csvSep = line => [';', ',', '\t'].map(c => [c, line.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
 const isWalletCSV = text => { const h = parseCSV(csvHeaderLine(text), csvSep(csvHeaderLine(text)))[0] || []; const n = new Set(h.map(norm)); return ['category', 'amount', 'type', 'date'].every(k => n.has(k)); };
-// Categoría de Wallet → recurrente. `dudosa`: puede ser el seguro mal categorizado; entra solo si se tilda.
+// Categoría de Wallet → recurrente, por nombre exacto: el export completo trae "Seguros" e "Impuestos" que no son del auto.
+// `dudosa`: puede ser el seguro mal categorizado; entra solo si se tilda.
+const WALLET_CATS = { seguro: 'seguro', 'seguro del vehiculo': 'seguro', 'seguro de vehiculo': 'seguro', 'seguro automotor': 'seguro', 'vehicle insurance': 'seguro',
+  patente: 'patente', 'impuesto automotor': 'patente', 'impuestos del vehiculo': 'patente' };
 function walletRec(category) {
   const c = norm(category);
-  if (/seguro/.test(c)) return { rec: 'seguro' };
-  if (/patente|impuesto/.test(c)) return { rec: 'patente' };
+  if (WALLET_CATS[c]) return { rec: WALLET_CATS[c] };
   if (c === 'mensuales') return { rec: 'seguro', dudosa: true };
   return null;
 }
 // UTC de Wallet → hora de Argentina (UTC−3 fijo): 2025-07-01T00:13Z → 2025-06-30T21:13:00.
 function walletLocal(s) {
-  const t = Date.parse(String(s || '').trim());
+  s = String(s || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isValidDate(s) ? `${s}T12:00:00` : null;   // solo fecha: ya es el día local
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) s = s.replace(' ', 'T') + 'Z';   // sin zona: Wallet exporta en UTC
+  const t = Date.parse(s);
   return Number.isNaN(t) ? null : new Date(t - 3 * 3600000).toISOString().slice(0, 19);
 }
 const WALLET_MATCH = { dias: 5, pct: 0.01 };
 // ¿El gasto existente es de ese recurrente? Por vínculo o, sin vínculo, por el tipo ("Seguro Automotor" de Drivvo).
-const esDelRec = (e, rec) => recIdOf(e) ? recIdOf(e) === rec : REC_TIPOS[rec].re.test(norm(e.tipo));
+// `amplio` (solo para cruzar con Wallet, donde además se exige fecha y monto): "Impuestos" de Drivvo también cuenta como patente.
+const DEDUP_RE = { seguro: /seguro/, patente: /patente|impuesto/ };
+const esDelRec = (e, rec, amplio = false) => recIdOf(e) ? recIdOf(e) === rec : (amplio ? DEDUP_RE[rec] : REC_TIPOS[rec].re).test(norm(e.tipo));
 // Períodos ya cubiertos por una cuota de cada recurrente (los pagos de 15ff551 no cubren: ADR recurrentes §3).
 function cuotasCubiertas(expenses) {
   const cov = {};
   for (const t of Object.keys(REC_TIPOS)) cov[t] = new Set(recPayments({ id: t }, expenses).filter(p => p.clase === 'cuota' && !p.legacy).flatMap(coveredBy));
   return cov;
+}
+
+// Período y clase de pagos nuevos o por vincular (ADR dedup §5). Recorre en orden de fecha:
+// - período libre → cuota de ese mes;
+// - período ya cubierto (seguro mensual): si el monto es al menos la mitad de esa cuota y el mes siguiente queda sin pago
+//   (ni en la app ni con otro pago parecido más adelante en la lista), es la cuota del mes siguiente pagada antes (p. ej. el 30/06 a la noche);
+// - si no, ajuste (diferencia de póliza, recargo, dos pagos el mismo día).
+function asignarPeriodos(items, expenses = state.expenses) {
+  const cov = cuotasCubiertas(expenses), monto = {};
+  for (const t of Object.keys(REC_TIPOS)) { monto[t] = new Map(); recPayments({ id: t }, expenses).filter(p => p.clase === 'cuota' && !p.legacy).forEach(p => coveredBy(p).forEach(ym => monto[t].set(ym, p.monto / p.cubre))); }
+  const orden = [...items].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.id).localeCompare(String(b.id)));
+  orden.forEach((it, i) => {
+    const t = it.rec, p = it.periodo;
+    if (!cov[t].has(p)) { it.clase = 'cuota'; cov[t].add(p); monto[t].set(p, it.monto); return; }
+    const sig = ymAdd(p, 1), libre = !cov[t].has(sig) && !orden.slice(i + 1).some(o => o.rec === t && o.periodo === sig && o.monto >= 0.5 * it.monto);   // un pago chico más adelante no es la cuota
+    if (REC_TIPOS[t].modo === 'mensual' && libre && it.monto >= 0.5 * (monto[t].get(p) || 0)) { it.periodo = sig; it.clase = 'cuota'; cov[t].add(sig); monto[t].set(sig, it.monto); return; }
+    it.clase = 'ajuste';
+  });
+  return items;
 }
 
 // Plan desde el CSV de Wallet. `incluir`: IDs de filas dudosas que Bryan tildó.
@@ -1515,7 +1541,7 @@ function buildWalletPlan(text, incluir = new Set()) {
   const activas = cands.filter(c => !ids.has(c.id) && (!c.dudosa || incluir.has(c.id)));
   const pares = [];
   for (const c of activas) for (const e of state.expenses) {
-    if (!isValidDate(e.fecha) || !esDelRec(e, c.rec) || String(e.id).startsWith('wl_')) continue;
+    if (!isValidDate(e.fecha) || !esDelRec(e, c.rec, true) || String(e.id).startsWith('wl_')) continue;
     const dias = Math.abs(dayDiff(c.fecha, e.fecha)), dif = Math.abs(c.monto - Number(e.monto));
     if (dias <= WALLET_MATCH.dias && dif <= c.monto * WALLET_MATCH.pct) pares.push({ c, e, dias, dif });
   }
@@ -1523,8 +1549,7 @@ function buildWalletPlan(text, incluir = new Set()) {
   const par = new Map(), usados = new Set();
   for (const p of pares) if (!par.has(p.c.id) && !usados.has(p.e.id)) { par.set(p.c.id, p.e); usados.add(p.e.id); }
 
-  // Acción por fila y clase: la segunda cuota de un período entra como ajuste.
-  const cov = cuotasCubiertas(state.expenses);
+  // Acción por fila; período y clase de las que se escriben (asignarPeriodos).
   for (const c of [...cands].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id))) {
     const fila = { ...c, accion: null, incluida: !c.dudosa || incluir.has(c.id) };
     plan.filas.push(fila);
@@ -1532,12 +1557,14 @@ function buildWalletPlan(text, incluir = new Set()) {
     if (!fila.incluida) { fila.accion = 'dudosa'; continue; }
     const e = par.get(c.id);
     if (e && recIdOf(e)) { fila.accion = 'esta'; fila.con = e.id; continue; }   // ya vinculado (reimportar después de vincular)
-    const clase = cov[c.rec].has(c.periodo) ? 'ajuste' : 'cuota';
-    if (clase === 'cuota') cov[c.rec].add(c.periodo);
-    fila.clase = clase;
-    const rec = { recurrenteId: c.rec, periodo: c.periodo, cubre: 1, clase };
-    if (e) { fila.accion = 'vincula'; fila.con = e.id; plan.links.push({ ...e, ...rec }); continue; }
-    fila.accion = 'nueva';
+    fila.accion = e ? 'vincula' : 'nueva'; fila.con = e ? e.id : null;
+  }
+  const escribir = plan.filas.filter(f => f.accion === 'vincula' || f.accion === 'nueva');
+  asignarPeriodos(escribir);
+  for (const fila of escribir) {
+    const c = fila, e = fila.con ? state.expenses.find(x => x.id === fila.con) : null;
+    const rec = { recurrenteId: c.rec, periodo: c.periodo, cubre: 1, clase: c.clase };
+    if (e) { plan.links.push({ ...e, ...rec }); continue; }
     plan.expenses.push({ id: c.id, fecha: c.fecha, odometro: null, categoria: 'TRAMITES', tipo: REC_TIPOS[c.rec].nombre, descripcion: '', monto: c.monto, local: c.local,
       grupoId: null, origen: 'wallet', ...rec });
   }
@@ -1550,15 +1577,9 @@ function buildWalletPlan(text, incluir = new Set()) {
 // T3.3: gastos anteriores sin vínculo cuyo tipo es de un recurrente ("Seguro Automotor" de Drivvo). Período = mes de su
 // fecha; la segunda cuota de un período entra como ajuste (ADR dedup §5 y §8). No cambia monto ni fecha. Idempotente.
 function buildVinculos(expenses = state.expenses) {
-  const cov = cuotasCubiertas(expenses), out = [];
-  const libres = expenses.filter(e => !recIdOf(e) && isValidDate(e.fecha)).map(e => ({ e, rec: Object.keys(REC_TIPOS).find(t => esDelRec(e, t)) })).filter(x => x.rec)
-    .sort((a, b) => String(a.e.fecha).localeCompare(String(b.e.fecha)) || String(a.e.id).localeCompare(String(b.e.id)));
-  for (const { e, rec } of libres) {
-    const periodo = datePart(e.fecha).slice(0, 7), clase = cov[rec].has(periodo) ? 'ajuste' : 'cuota';
-    if (clase === 'cuota') cov[rec].add(periodo);
-    out.push({ ...e, recurrenteId: rec, periodo, cubre: 1, clase });
-  }
-  return out;
+  const libres = expenses.filter(e => !recIdOf(e) && isValidDate(e.fecha)).map(e => ({ e, id: e.id, fecha: e.fecha, monto: Number(e.monto) || 0, periodo: datePart(e.fecha).slice(0, 7),
+    rec: Object.keys(REC_TIPOS).find(t => esDelRec(e, t)) })).filter(x => x.rec);
+  return asignarPeriodos(libres, expenses).map(x => ({ ...x.e, recurrenteId: x.rec, periodo: x.periodo, cubre: 1, clase: x.clase }));
 }
 async function vincularAnteriores() {
   const docs = buildVinculos(); if (!docs.length) return;
@@ -2829,7 +2850,7 @@ function walletPreviewHTML(plan) {
       <table class="tbl" id="wl-filas" style="margin-top:8px"><thead><tr><th>Fecha</th><th>Pago</th><th class="r">Monto</th><th>Acción</th></tr></thead><tbody>
       ${plan.filas.map(f => `<tr data-wl="${esc(f.id)}" data-accion="${f.accion}"><td class="num">${fmtDate(f.fecha)}</td>
         <td>${f.dudosa ? `<label><input type="checkbox" data-wl-dudosa="${esc(f.id)}" ${f.incluida ? 'checked' : ''}> ` : ''}${esc(REC_TIPOS[f.rec].nombre)}${f.dudosa ? ` <span class="tag warn">${esc(f.category)}</span></label>` : ''}${f.local ? `<div class="item-sub">${esc(f.local)}</div>` : ''}</td>
-        <td class="r num">${money(f.monto)}</td><td>${WL_ACCION[f.accion]}${f.clase === 'ajuste' ? ' <span class="tag">ajuste</span>' : ''}</td></tr>`).join('')}
+        <td class="r num">${money(f.monto)}</td><td>${WL_ACCION[f.accion]}${f.clase === 'ajuste' ? ' <span class="tag">ajuste</span>' : ''}${f.clase === 'cuota' && f.periodo !== f.fecha.slice(0, 7) ? ` <span class="tag">cuota de ${esc(ymLabel(f.periodo))}</span>` : ''}</td></tr>`).join('')}
       </tbody></table></details>
     ${ign.length ? `<details class="more-info"><summary>Categorías ignoradas</summary><table class="tbl" style="margin-top:8px"><tbody>${ign.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r num">${nf(v)}</td></tr>`).join('')}</tbody></table></details>` : ''}
     ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
@@ -3013,7 +3034,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });

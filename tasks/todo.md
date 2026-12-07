@@ -268,7 +268,7 @@
 - [x] Mapeo real: `Seguro` → seguro, `Patente` → patente, `Mensuales` → "dudosa" (se muestra destildada en la vista previa), resto → se ignora.
 **Verificación:**
 - [x] `node tests/smoke.mjs` (no cambia; el ADR no toca código)
-- [ ] Revisión manual: se valida contra el CSV real `~/Downloads/wallet_records (1).csv` (55 seguro, 16 patente, 3 mensuales). No se copia al repo.
+- [x] Revisión manual: se valida contra el CSV real `~/Downloads/wallet_records (1).csv` (55 seguro, 16 patente, 3 mensuales). No se copia al repo.
 **Dependencias:** T2.1
 **Archivos probables:** `tasks/adr-dedup.md`
 **Tamaño:** S
@@ -279,7 +279,7 @@
 **Criterios de aceptación:**
 - [x] Reimportar el mismo CSV no duplica.
 - [x] Filas que coinciden con gastos Drivvo existentes se vinculan, no se insertan.
-- [ ] Acepta `,`, `;` y tab, con y sin BOM. Con el CSV real, la vista previa da 55 de seguro + 16 de patente + 3 dudosas.
+- [x] Acepta `,`, `;` y tab, con y sin BOM. Con el CSV real, la vista previa da 55 de seguro + 16 de patente + 3 dudosas.
 - [x] Una fecha como `2025-07-01T00:13Z` queda en el período 2025-06.
 - [x] Las filas ajenas al auto (otras categorías) se ignoran y se informa la cantidad en la vista previa.
 **Verificación:**
