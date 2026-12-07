@@ -1300,7 +1300,7 @@ function groupExpenses(items) {
 
 /* ====================== 6. IMPORTADOR Y RESPALDO ========================= */
 // Parser CSV propio: comillas, comas internas, comillas escapadas ("") y saltos de línea dentro de campos.
-function parseCSV(text) {
+function parseCSV(text, sep = ',') {
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -1308,7 +1308,7 @@ function parseCSV(text) {
     if (q) {
       if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
     } else if (c === '"') q = true;
-    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === sep) { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; rows.push(row); row = []; }
     else cur += c;
   }
@@ -1453,6 +1453,123 @@ function buildJsonPlan(text) {
   return finishPlan(plan);
 }
 
+/* ---- Importador de Wallet (BudgetBakers): pagos de seguro y patente. ADR: tasks/adr-dedup.md ---- */
+const csvHeaderLine = text => (text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text).split(/\r?\n/, 1)[0] || '';
+// Separador del encabezado: el que más aparece entre ; , y tab.
+const csvSep = line => [';', ',', '\t'].map(c => [c, line.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+const isWalletCSV = text => { const h = parseCSV(csvHeaderLine(text), csvSep(csvHeaderLine(text)))[0] || []; const n = new Set(h.map(norm)); return ['category', 'amount', 'type', 'date'].every(k => n.has(k)); };
+// Categoría de Wallet → recurrente. `dudosa`: puede ser el seguro mal categorizado; entra solo si se tilda.
+function walletRec(category) {
+  const c = norm(category);
+  if (/seguro/.test(c)) return { rec: 'seguro' };
+  if (/patente|impuesto/.test(c)) return { rec: 'patente' };
+  if (c === 'mensuales') return { rec: 'seguro', dudosa: true };
+  return null;
+}
+// UTC de Wallet → hora de Argentina (UTC−3 fijo): 2025-07-01T00:13Z → 2025-06-30T21:13:00.
+function walletLocal(s) {
+  const t = Date.parse(String(s || '').trim());
+  return Number.isNaN(t) ? null : new Date(t - 3 * 3600000).toISOString().slice(0, 19);
+}
+const WALLET_MATCH = { dias: 5, pct: 0.01 };
+// ¿El gasto existente es de ese recurrente? Por vínculo o, sin vínculo, por el tipo ("Seguro Automotor" de Drivvo).
+const esDelRec = (e, rec) => recIdOf(e) ? recIdOf(e) === rec : REC_TIPOS[rec].re.test(norm(e.tipo));
+// Períodos ya cubiertos por una cuota de cada recurrente (los pagos de 15ff551 no cubren: ADR recurrentes §3).
+function cuotasCubiertas(expenses) {
+  const cov = {};
+  for (const t of Object.keys(REC_TIPOS)) cov[t] = new Set(recPayments({ id: t }, expenses).filter(p => p.clase === 'cuota' && !p.legacy).flatMap(coveredBy));
+  return cov;
+}
+
+// Plan desde el CSV de Wallet. `incluir`: IDs de filas dudosas que Bryan tildó.
+function buildWalletPlan(text, incluir = new Set()) {
+  const sep = csvSep(csvHeaderLine(text));
+  const rows = parseCSV(text, sep).filter(r => !r.every(c => c.trim() === ''));
+  const header = (rows.shift() || []).map(h => norm(h));
+  const col = r => Object.fromEntries(header.map((h, i) => [h, String(r[i] ?? '').trim()]));
+  const plan = { source: 'Wallet (CSV)', wallet: true, text, incluir, refuels: [], expenses: [], links: [], settings: null, rejected: [], ignoradas: {}, filas: [],
+    read: { Refuelling: 0, Expense: 0, Service: 0 } };
+  const seen = new Map(), occ = k => { const n = (seen.get(k) || 0) + 1; seen.set(k, n); return n; };
+
+  const cands = [];   // filas de seguro/patente válidas, antes de cruzar con lo que hay
+  rows.forEach((r0, i) => {
+    const r = col(r0);
+    if (!/^(gasto|gastos|expense|expenses)$/.test(norm(r.type)) || norm(r.transfer) === 'true') return;   // ingresos y transferencias: no son del auto
+    plan.read.Expense++;
+    const m = walletRec(r.category);
+    if (!m) { const k = r.category || '(sin categoría)'; plan.ignoradas[k] = (plan.ignoradas[k] || 0) + 1; return; }
+    const reject = motivo => plan.rejected.push({ section: 'Wallet', fila: i + 2, motivo });
+    if (r.currency && r.currency.toUpperCase() !== 'ARS') return reject('moneda distinta de ARS');
+    const monto = Math.abs(csvNum(r.amount));
+    if (!Number.isFinite(monto)) return reject('monto inválido');
+    if (monto === 0) return reject('monto 0');
+    const fecha = walletLocal(r.date);
+    if (!fecha) return reject('fecha inválida');
+    const k = [r.date, r.amount, r.category].join('|');
+    const id = 'wl_' + hash53(k + '|' + occ(k));
+    cands.push({ id, fila: i + 2, rec: m.rec, dudosa: !!m.dudosa, fecha, periodo: fecha.slice(0, 7), monto, local: (r.payee || '').slice(0, 80), category: r.category });
+  });
+
+  // Cruce uno a uno con los gastos existentes (ADR §5): pares por cercanía de fecha y monto, del más cercano al más lejano.
+  const ids = new Set(state.expenses.map(e => e.id));
+  const activas = cands.filter(c => !ids.has(c.id) && (!c.dudosa || incluir.has(c.id)));
+  const pares = [];
+  for (const c of activas) for (const e of state.expenses) {
+    if (!isValidDate(e.fecha) || !esDelRec(e, c.rec) || String(e.id).startsWith('wl_')) continue;
+    const dias = Math.abs(dayDiff(c.fecha, e.fecha)), dif = Math.abs(c.monto - Number(e.monto));
+    if (dias <= WALLET_MATCH.dias && dif <= c.monto * WALLET_MATCH.pct) pares.push({ c, e, dias, dif });
+  }
+  pares.sort((a, b) => a.dias - b.dias || a.dif - b.dif || String(a.e.fecha).localeCompare(String(b.e.fecha)) || String(a.e.id).localeCompare(String(b.e.id)));
+  const par = new Map(), usados = new Set();
+  for (const p of pares) if (!par.has(p.c.id) && !usados.has(p.e.id)) { par.set(p.c.id, p.e); usados.add(p.e.id); }
+
+  // Acción por fila y clase: la segunda cuota de un período entra como ajuste.
+  const cov = cuotasCubiertas(state.expenses);
+  for (const c of [...cands].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id))) {
+    const fila = { ...c, accion: null, incluida: !c.dudosa || incluir.has(c.id) };
+    plan.filas.push(fila);
+    if (ids.has(c.id)) { fila.accion = 'esta'; continue; }
+    if (!fila.incluida) { fila.accion = 'dudosa'; continue; }
+    const e = par.get(c.id);
+    if (e && recIdOf(e)) { fila.accion = 'esta'; fila.con = e.id; continue; }   // ya vinculado (reimportar después de vincular)
+    const clase = cov[c.rec].has(c.periodo) ? 'ajuste' : 'cuota';
+    if (clase === 'cuota') cov[c.rec].add(c.periodo);
+    fila.clase = clase;
+    const rec = { recurrenteId: c.rec, periodo: c.periodo, cubre: 1, clase };
+    if (e) { fila.accion = 'vincula'; fila.con = e.id; plan.links.push({ ...e, ...rec }); continue; }
+    fila.accion = 'nueva';
+    plan.expenses.push({ id: c.id, fecha: c.fecha, odometro: null, categoria: 'TRAMITES', tipo: REC_TIPOS[c.rec].nombre, descripcion: '', monto: c.monto, local: c.local,
+      grupoId: null, origen: 'wallet', ...rec });
+  }
+  plan.faltanRecs = [...new Set(plan.filas.filter(f => f.incluida).map(f => f.rec))].filter(t => !(state.settings?.recurrentes || {})[t]);
+  finishPlan(plan);
+  plan.dupes = plan.filas.filter(f => f.accion === 'esta').length;   // IDs ya importados + pagos ya vinculados
+  return plan;
+}
+
+// T3.3: gastos anteriores sin vínculo cuyo tipo es de un recurrente ("Seguro Automotor" de Drivvo). Período = mes de su
+// fecha; la segunda cuota de un período entra como ajuste (ADR dedup §5 y §8). No cambia monto ni fecha. Idempotente.
+function buildVinculos(expenses = state.expenses) {
+  const cov = cuotasCubiertas(expenses), out = [];
+  const libres = expenses.filter(e => !recIdOf(e) && isValidDate(e.fecha)).map(e => ({ e, rec: Object.keys(REC_TIPOS).find(t => esDelRec(e, t)) })).filter(x => x.rec)
+    .sort((a, b) => String(a.e.fecha).localeCompare(String(b.e.fecha)) || String(a.e.id).localeCompare(String(b.e.id)));
+  for (const { e, rec } of libres) {
+    const periodo = datePart(e.fecha).slice(0, 7), clase = cov[rec].has(periodo) ? 'ajuste' : 'cuota';
+    if (clase === 'cuota') cov[rec].add(periodo);
+    out.push({ ...e, recurrenteId: rec, periodo, cubre: 1, clase });
+  }
+  return out;
+}
+async function vincularAnteriores() {
+  const docs = buildVinculos(); if (!docs.length) return;
+  const n = t => docs.filter(d => d.recurrenteId === t).length;
+  const det = Object.keys(REC_TIPOS).filter(n).map(t => `${nf(n(t))} de ${REC_TIPOS[t].nombre.toLowerCase()}`).join(' y ');
+  if (!await confirmDialog({ title: 'Vincular pagos anteriores', confirmText: 'Vincular', danger: false,
+    message: `Se vinculan ${det} al historial del pago recurrente, con el mes de su fecha como período. Montos y fechas no cambian.` })) return;
+  if (!DEMO && !navigator.onLine) return toast('Sin conexión: conectate para vincular.', 'err');
+  try { await store.writeMany('expenses', docs); toast(`Pagos vinculados: ${nf(docs.length)}.`, 'ok'); } catch (e) { toast(friendlyError(e), 'err'); }
+}
+
 // Cuenta y cuotas del respaldo, validadas. Un registro viejo sin esos campos queda sin ellos.
 const payFieldsOf = r => r.cuenta !== undefined ? { cuenta: typeof r.cuenta === 'string' && r.cuenta.trim() ? r.cuenta.slice(0, 60) : null, cuotas: intIn(r.cuotas, 1, 72, 1) } : {};
 // Campos de pago recurrente de un gasto (ADR §3), validados: lo que no cumple el formato se descarta.
@@ -1531,7 +1648,7 @@ function serviceCounters(expenses, cur) {
 async function executePlan(plan) {
   if (!DEMO && !navigator.onLine) throw new Error('Sin conexión: conectate para importar datos.');
   await store.writeMany('refuels', [...plan.newRefuels, ...plan.pisaRefuels]);
-  await store.writeMany('expenses', [...plan.newExpenses, ...plan.pisaExpenses]);
+  await store.writeMany('expenses', [...plan.newExpenses, ...plan.pisaExpenses, ...(plan.links || [])]);   // links: gastos existentes con el vínculo al recurrente
   let patch = {};
   if (plan.settings) {
     const cur = state.settings || {};
@@ -1542,7 +1659,7 @@ async function executePlan(plan) {
   patch = deepMerge(patch, migrateSettings({ ...state.settings, ...patch }));   // merge profundo: no pisa `recurrentes` ni `migraciones` del respaldo   // antes de serviceCounters: si no, un gasto viejo bloquearía la migración
   Object.assign(patch, serviceCounters([...state.expenses.filter(e => !plan.pisaExpenses.some(d => d.id === e.id)), ...plan.newExpenses, ...plan.pisaExpenses], { ...state.settings, ...patch }));
   if (Object.keys(patch).length) await store.saveSettings(patch);
-  return { inserted: plan.newRefuels.length + plan.newExpenses.length, pisados: plan.pisados, dupes: plan.dupes, rejected: plan.rejected.length };
+  return { inserted: plan.newRefuels.length + plan.newExpenses.length, pisados: plan.pisados, vinculados: (plan.links || []).length, dupes: plan.dupes, rejected: plan.rejected.length };
 }
 
 function download(filename, text, type = 'application/json') {
@@ -1565,7 +1682,7 @@ async function handleImportFile(file) {
   try {
     const text = await file.text();
     const isJson = /\.json$/i.test(file.name) || /^\s*[{[]/.test(text);
-    const plan = isJson ? buildJsonPlan(text) : buildDrivvoPlan(text);
+    const plan = isJson ? buildJsonPlan(text) : isWalletCSV(text) ? buildWalletPlan(text) : buildDrivvoPlan(text);
     showPlanPreview(plan);
   } catch (e) { openMessage('No se pudo leer el archivo', e.message); }
 }
@@ -2647,7 +2764,12 @@ function renderRecurrentes() {
       <div style="min-width:0"><div class="item-title">${esc(r.nombre)} ${est}</div><div class="item-sub">${esc(modo)}${r.aseguradora ? ` · ${esc(r.aseguradora)}` : ''}</div></div>
       <div class="rec-acts"><button class="btn btn-ghost btn-sm" type="button" data-action="rec-history" data-id="${esc(r.id)}">${icon('chart', 16)}Historial</button>
         <button class="btn btn-ghost btn-sm" type="button" data-action="rec-edit" data-tipo="${esc(r.id)}">${icon('edit', 16)}Editar</button></div></div>`;
-  }).join('') + recCTA();
+  }).join('') + recCTA() + vincularCTA(recs);
+}
+// Botón de T3.3: solo si hay recurrentes y gastos anteriores sin vincular.
+function vincularCTA(recs) {
+  const n = recs.length ? buildVinculos().length : 0;
+  return n ? `<button class="btn btn-ghost btn-block" type="button" data-action="rec-vincular" id="rec-vincular">${icon('chart', 16)}Vincular pagos anteriores (${nf(n)})</button>` : '';
 }
 
 /* ---- Historial de un recurrente (T2.5): pagos por período, variación y evolución del monto ---- */
@@ -2688,7 +2810,35 @@ function openRecHistory(id) {
 }
 
 /* ---- Vista previa de importación ---- */
+const WL_ACCION = { nueva: 'Nueva', vincula: 'Vincula', esta: 'Ya está', dudosa: 'Dudosa' };
+// Sección Wallet de la vista previa: resumen por acción y una fila por pago (las dudosas, con casilla).
+function walletPreviewHTML(plan) {
+  const n = a => plan.filas.filter(f => f.accion === a).length;
+  const ign = Object.entries(plan.ignoradas).sort((a, b) => b[1] - a[1]);
+  const porRec = t => plan.filas.filter(f => f.rec === t && !f.dudosa).length;
+  return `<p style="margin:0" class="num" id="wl-resumen">Seguro: <b>${nf(porRec('seguro'))}</b> · Patente: <b>${nf(porRec('patente'))}</b> · Dudosas: <b>${nf(plan.filas.filter(f => f.dudosa).length)}</b></p>
+    <table class="tbl"><tbody>
+      <tr><td>Nuevas</td><td class="r num" id="wl-n-nueva">${nf(n('nueva'))}</td></tr>
+      <tr><td>Vinculadas a un gasto que ya tenías (no se duplican)</td><td class="r num" id="wl-n-vincula">${nf(n('vincula'))}</td></tr>
+      <tr><td>Ya estaban</td><td class="r num" id="wl-n-esta">${nf(n('esta'))}</td></tr>
+      <tr><td>Ignoradas (otras categorías)</td><td class="r num" id="wl-n-ign">${nf(ign.reduce((a, [, v]) => a + v, 0))}</td></tr>
+      <tr><td>Rechazadas</td><td class="r num">${nf(plan.rejected.length)}</td></tr></tbody></table>
+    ${plan.faltanRecs.length ? `<p class="form-warn" id="wl-falta">Todavía no diste de alta ${plan.faltanRecs.map(t => REC_TIPOS[t].nombre.toLowerCase()).join(' ni ')}: los pagos se guardan igual y aparecen en el historial cuando lo agregues en Ajustes.</p>` : ''}
+    ${plan.filas.some(f => f.dudosa) ? '<p class="help">Las <b>dudosas</b> son de la categoría "Mensuales": pueden ser el seguro mal categorizado. Tildá las que sean del seguro.</p>' : ''}
+    <details class="more-info" ${plan.filas.some(f => f.dudosa) ? 'open' : ''}><summary>Detalle por pago (${nf(plan.filas.length)})</summary>
+      <table class="tbl" id="wl-filas" style="margin-top:8px"><thead><tr><th>Fecha</th><th>Pago</th><th class="r">Monto</th><th>Acción</th></tr></thead><tbody>
+      ${plan.filas.map(f => `<tr data-wl="${esc(f.id)}" data-accion="${f.accion}"><td class="num">${fmtDate(f.fecha)}</td>
+        <td>${f.dudosa ? `<label><input type="checkbox" data-wl-dudosa="${esc(f.id)}" ${f.incluida ? 'checked' : ''}> ` : ''}${esc(REC_TIPOS[f.rec].nombre)}${f.dudosa ? ` <span class="tag warn">${esc(f.category)}</span></label>` : ''}${f.local ? `<div class="item-sub">${esc(f.local)}</div>` : ''}</td>
+        <td class="r num">${money(f.monto)}</td><td>${WL_ACCION[f.accion]}${f.clase === 'ajuste' ? ' <span class="tag">ajuste</span>' : ''}</td></tr>`).join('')}
+      </tbody></table></details>
+    ${ign.length ? `<details class="more-info"><summary>Categorías ignoradas</summary><table class="tbl" style="margin-top:8px"><tbody>${ign.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r num">${nf(v)}</td></tr>`).join('')}</tbody></table></details>` : ''}
+    ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
+    <p class="help">Los pagos de Wallet no se mandan a Finanzas: son historial.</p>`;
+}
+const walletTotal = plan => plan.newExpenses.length + plan.links.length;
+
 function showPlanPreview(plan) {
+  if (plan.wallet) return showWalletPreview(plan);
   const rows = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="r num">${nf(n)}</td></tr>`).join('');
   const newTotal = plan.newRefuels.length + plan.newExpenses.length + plan.pisados;
   const el = openModal({ title: `Importar · ${plan.source}`, wide: true, body: `
@@ -2704,6 +2854,7 @@ function showPlanPreview(plan) {
       <table class="tbl" style="margin-top:8px"><tbody>${rows(plan.byFuel)}${rows(plan.byTipo)}</tbody></table></details>
     ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `${esc(r.section)} · fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
     ${plan.source.startsWith('Respaldo') && plan.settings ? '<p class="help">La configuración (vehículo, vencimientos y odómetros base) del respaldo se aplicará sobre la actual.</p>' : ''}
+    ${plan.source.startsWith('Drivvo') && state.expenses.some(e => e.origen === 'wallet') && plan.newExpenses.some(d => Object.values(REC_TIPOS).some(t => t.re.test(norm(d.tipo)))) ? '<p class="form-warn" id="imp-wl-orden" role="status">Ya importaste pagos de Wallet: los de seguro o patente de este archivo pueden quedar repetidos. Lo seguro es importar Drivvo antes que Wallet.</p>' : ''}
     ${plan.pisados ? `<p class="form-warn" id="imp-pisa" role="status">Registros que ya están y son distintos en el respaldo: <b>${nf(plan.pisados)}</b>. Se reemplazan por la versión del respaldo y no se puede deshacer: exportá una copia antes si querés conservar los actuales. Finanzas no se entera de este cambio.</p>` : ''}
     <p id="imp-status" class="help" role="status"></p>
     <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button>
@@ -2714,6 +2865,31 @@ function showPlanPreview(plan) {
       const res = await executePlan(plan);
       closeModal(true);
       openMessage('Importación completa', `Insertados: ${nf(res.inserted)}${res.pisados ? ` · Reemplazados: ${nf(res.pisados)}` : ''} · Omitidos por duplicado: ${nf(res.dupes)} · Rechazados: ${nf(res.rejected)}.`);
+    } catch (e) { btn.disabled = false; $('#imp-status', el).textContent = ''; toast(friendlyError(e), 'err'); }
+  });
+}
+
+function showWalletPreview(plan) {
+  const label = p => `Importar ${nf(walletTotal(p))} ${walletTotal(p) === 1 ? 'pago' : 'pagos'}`;
+  const el = openModal({ title: `Importar · ${plan.source}`, wide: true, body: `<div id="wl-box">${walletPreviewHTML(plan)}</div>
+    <p id="imp-status" class="help" role="status"></p>
+    <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button>
+      <button class="btn btn-primary" type="button" id="imp-go" ${walletTotal(plan) ? '' : 'disabled'}>${label(plan)}</button></div>` });
+  // Tildar o destildar una dudosa rearma el plan (puede cambiar vínculos y clases) y repinta la sección.
+  el.addEventListener('change', ev => {
+    const t = ev.target.closest('[data-wl-dudosa]'); if (!t) return;
+    const incluir = new Set(plan.incluir); t.checked ? incluir.add(t.dataset.wlDudosa) : incluir.delete(t.dataset.wlDudosa);
+    plan = buildWalletPlan(plan.text, incluir);
+    $('#wl-box', el).innerHTML = walletPreviewHTML(plan);
+    $(`[data-wl-dudosa="${CSS.escape(t.dataset.wlDudosa)}"]`, el)?.focus();
+    const go = $('#imp-go', el); go.textContent = label(plan); go.disabled = !walletTotal(plan);
+  });
+  $('#imp-go', el).addEventListener('click', async ev => {
+    const btn = ev.currentTarget; btn.disabled = true; $('#imp-status', el).textContent = 'Importando…';
+    try {
+      const res = await executePlan(plan);
+      closeModal(true);
+      openMessage('Importación completa', `Nuevos: ${nf(res.inserted)} · Vinculados: ${nf(res.vinculados)} · Ya estaban: ${nf(res.dupes)} · Rechazados: ${nf(res.rejected)}.`);
     } catch (e) { btn.disabled = false; $('#imp-status', el).textContent = ''; toast(friendlyError(e), 'err'); }
   });
 }
@@ -2768,6 +2944,7 @@ const actions = {
   onboarding: () => openOnboarding(),
   'rec-edit': el => openRecurrenteModal(el.dataset.tipo),
   'rec-history': el => openRecHistory(el.dataset.id),
+  'rec-vincular': () => vincularAnteriores(),
   'onboard-one': el => openOnboarding(el.dataset.id),
   'mark-reviewed': el => markReviewed(el.dataset.id),
   'alert-expense': el => openAlertExpense(el.dataset.id),
@@ -2836,7 +3013,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });

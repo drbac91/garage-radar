@@ -263,11 +263,11 @@
 **Agente / Modelo:** Software Architect / Opus
 **Descripción:** Escribir `tasks/adr-dedup.md`: criterio de coincidencia (misma fecha ±5 días, mismo monto ±1 %, categoría seguro o patente; **el día se calcula en hora de Argentina, UTC−3**, porque Wallet guarda en UTC), qué hacer si hay más de un candidato, qué se vincula (agregar `recurrenteId` y `periodo` al gasto de Drivvo existente) y qué se inserta, formato del ID `wl_` con `hash53`, y cómo se muestra en la vista previa (`showPlanPreview` :1701).
 **Criterios de aceptación:**
-- [ ] Reglas de desempate y casos borde documentados (dos pagos en la misma semana, monto 0).
-- [ ] Define qué columnas de Wallet entran en el hash para que reimportar no duplique.
-- [ ] Mapeo real: `Seguro` → seguro, `Patente` → patente, `Mensuales` → "dudosa" (se muestra destildada en la vista previa), resto → se ignora.
+- [x] Reglas de desempate y casos borde documentados (dos pagos en la misma semana, monto 0).
+- [x] Define qué columnas de Wallet entran en el hash para que reimportar no duplique.
+- [x] Mapeo real: `Seguro` → seguro, `Patente` → patente, `Mensuales` → "dudosa" (se muestra destildada en la vista previa), resto → se ignora.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (no cambia; el ADR no toca código)
+- [x] `node tests/smoke.mjs` (no cambia; el ADR no toca código)
 - [ ] Revisión manual: se valida contra el CSV real `~/Downloads/wallet_records (1).csv` (55 seguro, 16 patente, 3 mensuales). No se copia al repo.
 **Dependencias:** T2.1
 **Archivos probables:** `tasks/adr-dedup.md`
@@ -277,13 +277,13 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Agregar el importador de Wallet a `handleImportFile` (:1099): detección de encabezado, separador (`,`, `;`, tab; agregar parámetro a `parseCSV` :897) y BOM; filtro a gastos (`type`); mapeo de categorías a seguro o patente (`Seguro`, `Patente`; `Mensuales` como dudosa); fecha convertida a UTC−3 antes de asignar el `periodo`; **no importar `note`** (trae nombre y CUIT) y guardar `payee` en `local`; IDs `wl_` deterministas. Actualizar `tests/fixtures/wallet-mini.csv` al encabezado real de 12 columnas (`account;category;currency;amount;ref_currency_amount;type;payment_type;note;date;transfer;payee;labels`, `type`=`Gasto`, categorías `Seguro` y `Patente`) con datos inventados con `hash53` (:567); vista previa con `showPlanPreview`/`finishPlan`/`executePlan`; asignación de `recurrenteId` y `periodo`.
 **Criterios de aceptación:**
-- [ ] Reimportar el mismo CSV no duplica.
-- [ ] Filas que coinciden con gastos Drivvo existentes se vinculan, no se insertan.
+- [x] Reimportar el mismo CSV no duplica.
+- [x] Filas que coinciden con gastos Drivvo existentes se vinculan, no se insertan.
 - [ ] Acepta `,`, `;` y tab, con y sin BOM. Con el CSV real, la vista previa da 55 de seguro + 16 de patente + 3 dudosas.
-- [ ] Una fecha como `2025-07-01T00:13Z` queda en el período 2025-06.
-- [ ] Las filas ajenas al auto (otras categorías) se ignoran y se informa la cantidad en la vista previa.
+- [x] Una fecha como `2025-07-01T00:13Z` queda en el período 2025-06.
+- [x] Las filas ajenas al auto (otras categorías) se ignoran y se informa la cantidad en la vista previa.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (casos con `wallet-mini.csv`: "import Wallet", "reimport no duplica", "match Drivvo se vincula")
+- [x] `node tests/smoke.mjs` (casos con `wallet-mini.csv`: "import Wallet", "reimport no duplica", "match Drivvo se vincula")
 - [ ] Revisión manual: en iPhone, la vista previa lista cada fila con su acción (nueva / vinculada / ignorada).
 **Dependencias:** T3.1, T2.2, T0.2
 **Archivos probables:** `index.html` (:897, :1099, :1701), `tests/smoke.mjs`
@@ -293,11 +293,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Acción única ("Vincular pagos anteriores") que recorre los gastos "Seguro Automotor" ya importados de Drivvo (:933) y les asigna `recurrenteId` y `periodo` según su fecha, con vista previa. Es idempotente y no cambia montos.
 **Criterios de aceptación:**
-- [ ] Muestra cuántos gastos se vinculan antes de confirmar.
-- [ ] Correrla dos veces no cambia nada la segunda vez.
-- [ ] Los montos y fechas originales quedan intactos.
+- [x] Muestra cuántos gastos se vinculan antes de confirmar.
+- [x] Correrla dos veces no cambia nada la segunda vez.
+- [x] Los montos y fechas originales quedan intactos.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "vincular Drivvo es idempotente")
+- [x] `node tests/smoke.mjs` (caso: "vincular Drivvo es idempotente")
 - [ ] Revisión manual: en iPhone, el historial del seguro (T2.5) muestra los pagos anteriores.
 **Dependencias:** T3.2
 **Archivos probables:** `index.html`
