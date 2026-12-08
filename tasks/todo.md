@@ -397,11 +397,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Al borrar un gasto, recurrente o ítem, mostrar un toast de 5 s con "Deshacer" que restaura el documento exacto (mismo ID). Reemplaza la fricción del `confirmDialog` en borrados simples sin quitar la confirmación en acciones masivas.
 **Criterios de aceptación:**
-- [ ] Borrar y tocar "Deshacer" dentro de 5 s restaura el gasto con el mismo ID y los contadores correctos.
-- [ ] Pasados 5 s el borrado queda firme.
-- [ ] Deshacer no duplica el registro.
+- [x] Borrar y tocar "Deshacer" dentro de 5 s restaura el gasto con el mismo ID y los contadores correctos.
+- [x] Pasados 5 s el borrado queda firme.
+- [x] Deshacer no duplica el registro.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "borrar y deshacer restaura el gasto")
+- [x] `node tests/smoke.mjs` (caso: "borrar y deshacer restaura el gasto")
 - [ ] Revisión manual: en iPhone, el toast se alcanza con el pulgar y no tapa la barra inferior.
 **Dependencias:** T1.7
 **Archivos probables:** `index.html`
@@ -411,11 +411,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Hoy `fire` (:719) lanza la escritura y solo informa si falla de inmediato. Hacer que las escrituras esperen la confirmación del servidor (indicador "guardando…/guardado") y que un fallo o una escritura pendiente por falta de conexión sea visible (estado persistente, no solo un toast), usando `state.pending` (:723).
 **Criterios de aceptación:**
-- [ ] Sin conexión, la app muestra "pendiente de sincronizar" hasta que vuelva.
-- [ ] Un error de permisos de Firestore muestra un mensaje claro y persistente.
-- [ ] En el caso normal no agrega demoras perceptibles.
+- [x] Sin conexión, la app muestra "pendiente de sincronizar" hasta que vuelva.
+- [x] Un error de permisos de Firestore muestra un mensaje claro y persistente.
+- [x] En el caso normal no agrega demoras perceptibles.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "error de escritura simulado muestra estado de error")
+- [x] `node tests/smoke.mjs` (caso: "error de escritura simulado muestra estado de error")
 - [ ] Revisión manual: en iPhone en modo avión, cargar un gasto y ver el aviso; al reconectar, ver que sincroniza.
 **Dependencias:** T4.3
 **Archivos probables:** `index.html` (:719)
@@ -425,11 +425,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Calcular km/día de los últimos 90 días a partir de las cargas y proyectar los km actuales cuando no hay cargas recientes; mostrar el valor como "estimado" y ofrecer una acción rápida "actualizar km" (un campo, un toque) que lo corrige. Las alertas por km usan el km estimado.
 **Criterios de aceptación:**
-- [ ] Con cargas de los últimos 90 días, el km estimado es coherente con el ritmo (tolerancia ±5 % en el demo).
-- [ ] Sin datos suficientes, no inventa: pide actualizar.
-- [ ] La acción "actualizar km" es un solo campo y se guarda en un toque.
+- [x] Con cargas de los últimos 90 días, el km estimado es coherente con el ritmo (tolerancia ±5 % en el demo).
+- [x] Sin datos suficientes, no inventa: pide actualizar.
+- [x] La acción "actualizar km" es un solo campo y se guarda en un toque.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "km estimado con fecha simulada")
+- [x] `node tests/smoke.mjs` (caso: "km estimado con fecha simulada")
 - [ ] Revisión manual: en iPhone, el valor se marca como estimado y la acción es obvia.
 **Dependencias:** T1.5
 **Archivos probables:** `index.html`, `tests/smoke.mjs`
@@ -439,11 +439,11 @@
 **Agente / Modelo:** Technical Writer / Haiku
 **Descripción:** Actualizar `README.md` con las funciones nuevas (catálogo, recurrentes, importador Wallet, harness) y los textos de la app en voseo. Renombrar el respaldo a `garage-radar-backup-AAAA-MM-DD.json` (:1095): es un cambio de una línea en `index.html` (🔒 solo esa línea; el resto es ⇄). El plan original lo marcó ⇄, pero la línea de `index.html` obliga a hacerlo sin otra tarea 🔒 en paralelo.
 **Criterios de aceptación:**
-- [ ] El README describe cómo correr `node tests/smoke.mjs`.
-- [ ] El respaldo se descarga como `garage-radar-backup-…`.
-- [ ] La importación sigue aceptando respaldos con el nombre viejo `autolog-…`.
+- [x] El README describe cómo correr `node tests/smoke.mjs`.
+- [x] El respaldo se descarga como `garage-radar-backup-…`.
+- [x] La importación sigue aceptando respaldos con el nombre viejo `autolog-…`.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "nombre de respaldo garage-radar-")
+- [x] `node tests/smoke.mjs` (caso: "nombre de respaldo garage-radar-")
 - [ ] Revisión manual: Bryan lee el README y entiende cómo se importa su CSV.
 **Dependencias:** T3.2
 **Archivos probables:** `README.md`, `index.html` (:1095)
@@ -453,18 +453,18 @@
 **Agente / Modelo:** Evidence Collector / Sonnet
 **Descripción:** Recorrer la app en viewport de iPhone (Playwright o simulador) y capturar cada pantalla: Resumen, Vencimientos, onboarding, registrar pago, historial, importación, Ajustes. Reportar problemas reproducibles con evidencia y dejar el checklist de UX para que Bryan apruebe. No modifica código.
 **Criterios de aceptación:**
-- [ ] Hay una captura por pantalla y un checklist con estado (ok / problema) y evidencia.
-- [ ] Cada problema tiene pasos para reproducir.
-- [ ] Se marca lo no probado explícitamente.
+- [x] Hay una captura por pantalla y un checklist con estado (ok / problema) y evidencia.
+- [x] Cada problema tiene pasos para reproducir.
+- [x] Se marca lo no probado explícitamente.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (sin cambios; recorrido visual)
+- [x] `node tests/smoke.mjs` (sin cambios; recorrido visual)
 - [ ] Revisión manual: Bryan recorre el checklist en su iPhone y lo aprueba.
 **Dependencias:** T5.1, T5.2, T5.3, T5.4
 **Archivos probables:** `tasks/ux-checklist.md`, `tasks/screenshots/`
 **Tamaño:** S
 
 ## Checkpoint S5
-- [ ] `node tests/smoke.mjs` en verde
+- [x] `node tests/smoke.mjs` en verde
 - [ ] code-reviewer (Opus) sin hallazgos altos
 - [ ] Bryan aprueba el checklist de UX en iPhone
 - [ ] Push a GitHub Pages + forzar recarga por caché del service worker
