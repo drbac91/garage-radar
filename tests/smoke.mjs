@@ -347,6 +347,35 @@ async function main() {
       await ctx.close();
     });
 
+    await test('T5.3 km estimado con fecha simulada; sin datos suficientes no inventa; "actualizar km" en un campo', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const mk = (id, fecha, odometro) => ({ id, fecha, odometro, combustible: 'NAFTA', grado: 'Nafta', volumen: 40, costoTotal: 50000, lleno: true, estacion: '', notas: '', origen: 'manual' });
+      // Una sola carga: no hay ritmo → no estima.
+      await page.evaluate(d => window.__garage.store.writeMany('refuels', d), [mk('r1', '2026-09-01T10:00:00', 200000)]);
+      await settle(page);
+      eq(await page.evaluate(() => window.__garage.derive().kmEst), null, 'sin ritmo no estima');
+      // 30 km/día entre el 01/08 y el 01/10; el 05/11 (35 días después) se esperan 200000 + 2 * 30 * 30.5… → ritmo exacto con dos puntos.
+      await page.evaluate(d => window.__garage.store.writeMany('refuels', d), [mk('r0', '2026-08-15T10:00:00', 198500), mk('r2', '2026-10-01T10:00:00', 200900)]);
+      await settle(page);
+      const e = await page.evaluate(() => { const D = window.__garage.derive(); return { est: D.kmEst, now: D.kmNow, alert: D.kmAlert, lbl: document.querySelector('#hdr-km-label').textContent, km: document.querySelector('#hdr-km').textContent }; });
+      const ritmo = (200900 - 198500) / 47, esperado = 200900 + ritmo * 35;
+      assert(Math.abs(e.est.km - esperado) <= esperado * 0.05, `estimado ${e.est.km} fuera de ±5 % de ${Math.round(esperado)}`);
+      eq([e.now, e.alert, e.lbl, e.km.startsWith('≈')], [200900, e.est.km, 'Km estimados', true], 'encabezado marca el estimado');
+      // Actualizar km: un campo, guardar.
+      await page.locator('[data-action=update-km]').click();
+      await page.locator('#km-val').fill('190000');
+      await page.locator('#km-form button[type=submit]').click();
+      assert(await page.locator('#km-err').isVisible(), 'acepta menos km que el último registro');
+      await page.locator('#km-val').fill('202.150');
+      await page.locator('#km-form button[type=submit]').click();
+      await page.locator('#km-form').waitFor({ state: 'detached' });
+      await settle(page);
+      const a = await page.evaluate(() => { const g = window.__garage, D = g.derive(); return { m: g.state.settings.kmManual, now: D.kmNow, est: D.kmEst, lbl: document.querySelector('#hdr-km-label').textContent }; });
+      eq(a, { m: { km: 202150, fecha: '2026-11-05' }, now: 202150, est: null, lbl: 'Km actuales' }, 'tras actualizar deja de estimar');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('ventana temporal: costo por km y rendimiento solo con los últimos N meses', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       const r = await page.evaluate(async () => {
@@ -627,7 +656,8 @@ async function main() {
       // balanceo además vencen por fecha el 01/12/2026 (26 días ≤ 30). Aceite: 219.100 km / 15/02/2027.
       const s = await alertSummary(page);
       // El seguro del respaldo (vencimientos.seguro = 01/03/2027) migra a recurrente mensual: al día hasta marzo.
-      eq(s, { total: 32, red: ['oblea'], yellow: ['ultimoAlineacionKm', 'ultimoBalanceoKm', 'ultimoRotacionKm', 'vtv'], green: ['pruebaHidraulica', 'seguro', 'ultimoAceiteKm'], none: 24 }, 'conteo de alertas con reloj fijo en 2026-11-05');
+      // T5.3: el último registro es del 20/09; a ~26,8 km/día el estimado al 05/11 (≈ 215.834 km) ya pasó los 215.000 de neumáticos.
+      eq(s, { total: 32, red: ['oblea', 'ultimoAlineacionKm', 'ultimoBalanceoKm', 'ultimoRotacionKm'], yellow: ['vtv'], green: ['pruebaHidraulica', 'seguro', 'ultimoAceiteKm'], none: 24 }, 'conteo de alertas con reloj fijo en 2026-11-05');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });

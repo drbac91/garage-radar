@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-DjnvTVcPGxr9UkHfTSxZR6fznsFa0ssVzcgoBW6HzBM=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-O4j9AmB9VYWN7q37wjJ8z2gpd90t9E7oRt0kZqm9/vk=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">
@@ -75,6 +75,8 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .brand-name{margin:0;font-size:17px;font-weight:900;letter-spacing:-.01em;line-height:1.1}
 .brand-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .odo{text-align:right}
+button.odo{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:right;cursor:pointer}
+.odo-label.est{color:var(--yellow)}
 .odo-label{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
 .odo-val{font-size:26px;font-weight:900;line-height:1;letter-spacing:-.02em}
 .odo-val small{font-size:12px;font-weight:700;color:var(--muted);margin-left:3px}
@@ -375,10 +377,10 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
         <div class="brand-sub" id="hdr-vehicle">Mi vehículo</div>
       </div>
     </div>
-    <div class="odo">
-      <div class="odo-label">Km actuales</div>
+    <button class="odo" type="button" data-action="update-km" aria-label="Actualizar los km actuales">
+      <div class="odo-label" id="hdr-km-label">Km actuales</div>
       <div class="odo-val num font-black" id="hdr-km">—</div>
-    </div>
+    </button>
   </header>
   <div class="sync"><span class="dot" id="hdr-dot"></span><span id="hdr-sync">Conectando…</span></div>
   <div id="global-error" class="banner" role="alert" hidden></div>
@@ -1219,6 +1221,26 @@ function computeSegments(list) {
 
 // Calcula todas las métricas derivadas a partir del estado.
 // `win` = ventana en meses (0 = todo el historial). Costo por km, rendimiento, mix y desglose usan solo lo de la ventana;
+/* ---- T5.3: km estimados. Con el ritmo de los últimos 90 días (al menos dos registros separados por 14 días o más) se
+   proyecta el odómetro cuando el último registro tiene más de 7 días. Sin ritmo no se inventa: se pide actualizar. ---- */
+const KM_EST = { ventana: 90, minDias: 14, viejo: 7 };
+const kmManualDe = s => { const m = (s || {}).kmManual; return m && Number.isFinite(m.km) && m.km > 0 && isValidDate(m.fecha) ? m : null; };
+function kmEstimado(registros, hoy = todayISO()) {
+  const pts = registros.filter(r => Number.isFinite(r.odometro) && r.odometro > 0 && isValidDate(r.fecha) && datePart(r.fecha) <= hoy)
+    .map(r => ({ km: r.odometro, f: datePart(r.fecha) })).sort((a, b) => a.f.localeCompare(b.f) || a.km - b.km);
+  if (!pts.length) return null;
+  const ult = pts.reduce((m, p) => p.km > m.km || (p.km === m.km && p.f > m.f) ? p : m);
+  const dias = dayDiff(ult.f, hoy);
+  if (dias <= KM_EST.viejo) return null;
+  const desde = new Date(Date.parse(hoy) - KM_EST.ventana * 86400000).toISOString().slice(0, 10);
+  const win = pts.filter(p => p.f >= desde);
+  if (win.length < 2) return null;
+  const a = win[0], b = win.reduce((m, p) => p.km > m.km ? p : m), span = dayDiff(a.f, b.f);
+  if (span < KM_EST.minDias || b.km <= a.km) return null;
+  const porDia = (b.km - a.km) / span;
+  return { km: Math.round(ult.km + porDia * dias), base: ult.km, desde: ult.f, porDia, dias };
+}
+
 // kmNow/kmMin (alertas) y las series de los gráficos siguen siendo globales.
 function derive(win = state.ui.win) {
   const cut = win > 0 ? addMonths(todayISO(), -win) : null;
@@ -1226,8 +1248,10 @@ function derive(win = state.ui.win) {
   const rfAll = [...state.refuels].filter(r => Number.isFinite(r.odometro)).sort(byOdo);
   const rf = rfAll.filter(inWin);
   const exAll = state.expenses, ex = exAll.filter(inWin);
-  const odosAll = [...rfAll.map(r => r.odometro), ...exAll.map(e => e.odometro)].filter(n => Number.isFinite(n) && n > 0);
+  const manual = kmManualDe(state.settings);
+  const odosAll = [...rfAll.map(r => r.odometro), ...exAll.map(e => e.odometro), ...(manual ? [manual.km] : [])].filter(n => Number.isFinite(n) && n > 0);
   const kmNow = odosAll.length ? Math.max(...odosAll) : null;
+  const est = kmEstimado([...rfAll, ...exAll, ...(manual ? [{ odometro: manual.km, fecha: manual.fecha }] : [])]);
   const kmMin = odosAll.length ? Math.min(...odosAll) : null;
   // Km de partida de la ventana: el último odómetro anterior a ella (los km hasta el primer registro de la ventana
   // también se gastaron dentro de ella); si no hay registros anteriores, el menor odómetro.
@@ -1286,13 +1310,13 @@ function derive(win = state.ui.win) {
   state.refuels.forEach(r => { const i = mIdx.get(String(r.fecha).slice(0, 7)); if (i !== undefined) months[i].fuel += r.costoTotal || 0; });
   exAll.forEach(e => { const i = mIdx.get(String(e.fecha).slice(0, 7)); if (i !== undefined) months[i].other += e.monto || 0; });
 
-  return { win, parts, ipcMes, realTotal, cpkReal, nFuel: refW.length, nExp: ex.length, kmNow, kmMin, span, segs, segById, eff, mix, fuelTotal, otherTotal, cpk, catTotals, months };
+  return { win, parts, ipcMes, realTotal, cpkReal, nFuel: refW.length, nExp: ex.length, kmNow, kmEst: est, kmAlert: est ? est.km : kmNow, kmMin, span, segs, segById, eff, mix, fuelTotal, otherTotal, cpk, catTotals, months };
 }
 
 // Km de referencia para los contadores: el odómetro registrado; si todavía no hay cargas ni gastos con odómetro,
 // el mayor km base cargado (así un ítem configurado en el onboarding no queda "sin configurar").
 function kmRef(D, s = state.settings || {}) {
-  if (D && Number.isFinite(D.kmNow)) return D.kmNow;   // un km base mal tipeado no arrastra a todo el catálogo
+  if (D && Number.isFinite(D.kmAlert)) return D.kmAlert;   // T5.3: el estimado si no hay registros recientes. Un km base mal tipeado no arrastra a todo el catálogo
   const all = SERVICE_ITEMS.map(a => s[a.key]).filter(n => Number.isFinite(n) && n > 0);
   return all.length ? Math.max(...all) : null;
 }
@@ -1521,6 +1545,7 @@ function settingsDeRespaldo(raw) {
     else if (k === 'cuentas' && Array.isArray(v) && v.length <= 40 && v.every(c => typeof c === 'string' && c.length <= 60)) out[k] = v;
     else if (k === 'ipc') { const m = mapa(v, (x, ym) => isYM(ym) && num(x, -100, 100), null, 400); if (m) out[k] = m; else ignorados.push(k); }
     else if (k === 'ipcFecha' && fecha(v)) out[k] = v;
+    else if (k === 'kmManual' && v && num(v.km, 0, 3e6) && fecha(v.fecha)) out[k] = { km: v.km, fecha: datePart(v.fecha) };
     else if (kmKeys.has(k) && num(v, 0, 2e6)) out[k] = v;
     else if (fKeys.has(k) && fecha(v)) out[k] = v;
     else ignorados.push(k);
@@ -1819,7 +1844,9 @@ function renderAll() {
 function renderHeader(D) {
   const v = (state.settings || {}).vehiculo || {};
   $('#hdr-vehicle').textContent = [v.nombre, v.modelo, v.anio].filter(Boolean).join(' · ') || 'Mi vehículo';
-  $('#hdr-km').innerHTML = D.kmNow !== null ? `${nf(D.kmNow)}<small>km</small>` : '—';
+  $('#hdr-km').innerHTML = D.kmAlert !== null ? `${D.kmEst ? '≈' : ''}${nf(D.kmAlert)}<small>km</small>` : '—';
+  const lbl = $('#hdr-km-label'); lbl.textContent = D.kmEst ? 'Km estimados' : 'Km actuales'; lbl.classList.toggle('est', !!D.kmEst);
+  lbl.parentElement.title = D.kmEst ? `Estimado: último registro ${nf(D.kmEst.base)} km el ${fmtDate(D.kmEst.desde)}, a ${nf(D.kmEst.porDia, 1)} km por día. Tocá para actualizar.` : 'Tocá para actualizar los km';
   const dot = $('#hdr-dot'); let s = 'ok', txt = 'En la nube';
   if (state.writeError) { s = 'err'; txt = 'Error al guardar · mirá el aviso de arriba'; }
   else if (DEMO) { s = 'demo'; txt = 'Modo demo local · datos en memoria'; }
@@ -2193,6 +2220,27 @@ function openMessage(title, msg) {
   const el = openModal({ title, body: `<p style="margin:0">${esc(msg)}</p><div class="sheet-foot"><button class="btn btn-primary" type="button" data-modal-close>Entendido</button></div>` });
   return el;
 }
+// T5.3: un campo, un toque. Se guarda como lectura de odómetro con la fecha de hoy (settings.kmManual).
+function openKmModal() {
+  if (!state.user) return;
+  const D = derive(), min = D.kmNow || 0;
+  const el = openModal({ title: 'Actualizar km', focus: '#km-val', body: `<form id="km-form" class="stack" novalidate>
+    ${D.kmEst ? `<p class="help" style="margin:0">Estimado hoy: <b class="num">${nf(D.kmEst.km)} km</b> (último registro ${nf(D.kmEst.base)} km el ${fmtDate(D.kmEst.desde)}).</p>` : ''}
+    <div class="field"><label for="km-val">Km que marca el tablero hoy</label><input id="km-val" class="big num" inputmode="numeric" autocomplete="off" placeholder="${D.kmAlert ? nf(D.kmAlert) : '0'}"></div>
+    <p class="form-error" id="km-err" role="alert" hidden></p>
+    <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button></div></form>` });
+  $('#km-form', el).addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const km = parseKm($('#km-val', el).value), err = $('#km-err', el);
+    const bad = m => { err.textContent = m; err.hidden = false; };
+    if (!(km > 0)) return bad('Ingresá los km del tablero.');
+    if (km < min) return bad(`Es menos que el último registro (${nf(min)} km).`);
+    if (km - min > 100000) return bad('Son más de 100.000 km sobre el último registro: revisá el número.');
+    await store.saveSettings({ kmManual: { km, fecha: todayISO() } });
+    closeModal(true); toast(`Km actualizados: ${nf(km)}.`, 'ok');
+  });
+}
+
 function confirmDialog({ title, message, confirmText = 'Eliminar', danger = true }) {
   return new Promise(resolve => {
     let done = false;
@@ -3057,6 +3105,7 @@ const actions = {
   },
   'toggle-group': el => { const k = el.dataset.key; state.ui.expanded.has(k) ? state.ui.expanded.delete(k) : state.ui.expanded.add(k); renderExpenses(); },
   'more-expenses': () => { state.ui.gxLimit += 20; renderExpenses(); },
+  'update-km': () => openKmModal(),
   'open-settings': () => openSettingsModal(),
   onboarding: () => openOnboarding(),
   'rec-edit': el => openRecurrenteModal(el.dataset.tipo),
@@ -3130,7 +3179,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, borrarConDeshacer, writeFailed, writeOk, setPending, renderHeader, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, borrarConDeshacer, kmEstimado, openKmModal, writeFailed, writeOk, setPending, renderHeader, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });
