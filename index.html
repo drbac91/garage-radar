@@ -2,6 +2,8 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-znkD9q41ozbEp195d+db6LO53f9vAy7w01qGXYvfkA8=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">

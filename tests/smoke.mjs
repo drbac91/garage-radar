@@ -103,6 +103,18 @@ async function main() {
       assert(seguro.some(r => days(r.date) <= 5 && Math.abs(Math.abs(Number(r.amount)) - dvSeguro.monto) <= dvSeguro.monto * 0.01), 'ningún pago de Wallet coincide con el seguro de Drivvo');
     });
 
+    await test('T4.3 CSP activa y con el hash del script actual', async () => {
+      const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
+      const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/) || [])[1];
+      assert(csp, 'falta la CSP');
+      const body = html.match(/\n<script type="module">([\s\S]*?)<\/script>/)[1];
+      const { createHash } = await import('node:crypto');
+      const h = createHash('sha256').update(body, 'utf8').digest('base64');
+      assert(csp.includes(`'sha256-${h}'`), `el hash de la CSP no coincide con el script: correr python3 tasks/csp-hash.py`);
+      for (const d of ["object-src 'none'", "base-uri 'self'", "default-src 'self'"]) assert(csp.includes(d), `falta ${d}`);
+      assert(!/script-src[^;]*'unsafe-inline'/.test(csp), 'script-src no debe permitir unsafe-inline');
+    });
+
     await test('carga demo sin errores y estado inicial vacío', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       if (INJECT) await page.evaluate(() => console.error('error inyectado por SMOKE_INJECT_ERROR'));
