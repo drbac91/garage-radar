@@ -3,6 +3,8 @@
 - **Fecha:** 07/12/2026 · **Alcance:** `index.html`, `firestore.rules`, `respaldo-firestore.mjs` y scripts de respaldo, configuración de Firebase y Pages según el README. No se modificó código.
 - **Límite:** no tengo acceso a la consola de Firebase ni a Google Cloud. Lo que depende de esa configuración (reglas publicadas, restricción de la API key, rol de la cuenta de servicio) queda marcado **"verificar"**.
 
+> **Estado al 08/12/2026 (PR #1, sprint S4):** resueltos 1 (T4.2), 2 y 6 (T4.3), 4, 9 y 10 (T4.5), y 5 en el repo (T4.4: falta que publiques las reglas, ver `tasks/guia-reglas.md`). Quedan abiertos 3 (opcional, mitigado por 1 y 2), 7 y 8 (verificar en la consola). En la CSP, `connect-src` admite cualquier `https:` porque la dirección del buzón de Finanzas la cargás vos y puede cambiar.
+
 ## Resumen ejecutivo
 
 La app está bien defendida en lo que más importa: **solo tu UID puede leer o escribir** en Firestore, y todo el texto que viene de importaciones, de Finanzas o de lo que escribís se escapa antes de mostrarse (no encontré XSS). El riesgo real es **de cadena de suministro**: la app ejecuta el script de Tailwind desde un CDN de terceros, sin control de integridad, con acceso a tu sesión de Firebase y a la clave de Finanzas guardada en el navegador. Arreglar eso (T4.2) y agregar una CSP (T4.3) cierra el hallazgo alto. El resto son medidas de defensa en profundidad.

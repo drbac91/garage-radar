@@ -330,11 +330,11 @@
 **Agente / Modelo:** Frontend Developer / Haiku
 **Descripción:** Eliminar `<script src="https://cdn.tailwindcss.com">` (:10) y reemplazar las clases de utilidad realmente usadas por CSS propio en el `<style>` del archivo. Inventariar primero las clases (grep) y comparar capturas antes y después. Se marca 🔒 aunque el plan original lo daba como ⇄, porque edita `index.html`.
 **Criterios de aceptación:**
-- [ ] No queda ninguna request a `cdn.tailwindcss.com`.
-- [ ] La app se ve igual en las pantallas principales (comparación con capturas).
-- [ ] El smoke test no registra errores de consola.
+- [x] No queda ninguna request a `cdn.tailwindcss.com`.
+- [x] La app se ve igual en las pantallas principales (comparación con capturas).
+- [x] El smoke test no registra errores de consola.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso nuevo: "ninguna request a dominios de terceros salvo Firebase/gstatic")
+- [x] `node tests/smoke.mjs` (caso nuevo: "ninguna request a dominios de terceros salvo Firebase/gstatic")
 - [ ] Revisión manual: en iPhone, recorrer Resumen, Vencimientos, Gastos y Ajustes buscando cambios de estilo.
 **Dependencias:** T4.1
 **Archivos probables:** `index.html`, `tests/smoke.mjs`
@@ -344,11 +344,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Agregar una CSP en un `<meta http-equiv>` con `script-src` limitado a `'self'` y gstatic (más lo que Firebase necesite para conectar: `connect-src`), `object-src 'none'`, `base-uri 'self'`. Probar en demo y en producción. Requiere T4.2 (sin CDN) y que no queden handlers inline que la CSP rompa; si los hay, migrarlos.
 **Criterios de aceptación:**
-- [ ] La CSP está activa y la consola no reporta violaciones en las pantallas principales.
+- [x] La CSP está activa y la consola no reporta violaciones en las pantallas principales.
 - [ ] El inicio de sesión y la sincronización con Firebase funcionan.
-- [ ] Documentado el valor anterior para poder revertir.
+- [x] Documentado el valor anterior para poder revertir.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "sin violaciones de CSP en consola")
+- [x] `node tests/smoke.mjs` (caso: "sin violaciones de CSP en consola")
 - [ ] Revisión manual: en iPhone, iniciar sesión, cargar un gasto y verlo sincronizado.
 **Dependencias:** T4.2
 **Archivos probables:** `index.html`
@@ -358,9 +358,9 @@
 **Agente / Modelo:** security-auditor / Sonnet
 **Descripción:** Reescribir `firestore.rules` con validación de forma y tamaño de los documentos (gastos, ajustes, recurrentes), tipos y rangos, y límites de tamaño. Redactar una guía paso a paso para que Bryan publique las reglas en la consola de Firebase, con una prueba rápida de que la app sigue escribiendo.
 **Criterios de aceptación:**
-- [ ] Las reglas rechazan un gasto con tipos incorrectos o campos enormes.
-- [ ] Las reglas aceptan todo lo que genera la app hoy (gastos, ajustes, recurrentes).
-- [ ] La guía para Bryan tiene menos de 10 pasos.
+- [x] Las reglas rechazan un gasto con tipos incorrectos o campos enormes.
+- [x] Las reglas aceptan todo lo que genera la app hoy (gastos, ajustes, recurrentes).
+- [x] La guía para Bryan tiene menos de 10 pasos.
 **Verificación:**
 - [ ] `node tests/smoke.mjs` (no cubre reglas: se prueban en el simulador de reglas de la consola)
 - [ ] Revisión manual: Bryan publica las reglas y registra un gasto de prueba en iPhone.
@@ -372,11 +372,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** En `executePlan` (:1071) reemplazar `Object.assign(patch, plan.settings)` (:1080) por una copia con lista blanca de claves de configuración y validación de tipos (fechas ISO, números en rango, textos acotados). Ignorar y reportar en la vista previa las claves desconocidas.
 **Criterios de aceptación:**
-- [ ] Un JSON con una clave no permitida no la escribe en los ajustes.
-- [ ] Un JSON con tipos inválidos se rechaza o se corrige con aviso.
-- [ ] Un respaldo legítimo exportado por la app se importa completo.
+- [x] Un JSON con una clave no permitida no la escribe en los ajustes.
+- [x] Un JSON con tipos inválidos se rechaza o se corrige con aviso.
+- [x] Un respaldo legítimo exportado por la app se importa completo.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (casos: "JSON con clave desconocida se ignora", "respaldo legítimo importa completo")
+- [x] `node tests/smoke.mjs` (casos: "JSON con clave desconocida se ignora", "respaldo legítimo importa completo")
 - [ ] Revisión manual: en iPhone, importar el respaldo propio y comprobar que todo vuelve igual.
 **Dependencias:** T2.2
 **Archivos probables:** `index.html` (:1071), `tests/smoke.mjs`, `tests/fixtures/`
