@@ -1403,6 +1403,15 @@ async function main() {
       await ctx.close();
     });
 
+    await test('T5.4 el respaldo se baja como garage-radar-backup-AAAA-MM-DD.json', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await goTab(page, 'ajustes');
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action=export]').click()]);
+      assert(/^garage-radar-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('Exportar e importar antes de cargar los datos: avisa y no hace nada', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       await goTab(page, 'ajustes');

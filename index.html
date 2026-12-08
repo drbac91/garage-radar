@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-O4j9AmB9VYWN7q37wjJ8z2gpd90t9E7oRt0kZqm9/vk=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-w3FgTFJWXtkDTN763TNhNrGu49UNUfUn4tfHFMPHqGU=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">
@@ -1812,7 +1812,7 @@ const faltaCargar = (estricto = false) => (!allLoaded() || ['refuels', 'expenses
 function exportBackup() {
   if (faltaCargar()) return;   // si no, baja un respaldo vacío o incompleto
   const payload = { app: 'garage-radar', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, refuels: state.refuels, expenses: state.expenses };
-  download(`autolog-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2));
+  download(`garage-radar-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2));
   toast('Copia de seguridad lista: confirmá la descarga.', 'ok');
 }
 
