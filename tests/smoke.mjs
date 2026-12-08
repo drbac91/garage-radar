@@ -269,6 +269,36 @@ async function main() {
       await ctx.close();
     });
 
+    await test('T4.5 respaldo JSON: lista blanca de ajustes (clave desconocida y tipos inválidos se ignoran; un respaldo legítimo entra completo)', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      // Ajustes legítimos de todos los tipos que guarda la app.
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
+      await saveSettings(page, { vencimientos: { vtv: '2026-11-20', seguro: '2027-03-01' }, noAplica: { oblea: true }, pendientes: { pastillas: '2026-11-01', presion: false },
+        revisiones: { presion: [{ fecha: '2026-10-01', km: 209000 }] }, cuentas: ['Efectivo', 'Visa'], ipc: { '2026-09': 2.1 }, ipcFecha: '2026-11-01T10:00:00.000Z',
+        recurrentes: { seguro: { id: 'seguro', tipo: 'seguro', nombre: 'Seguro', modo: 'mensual', diaVencimiento: 10, desde: '2026-11', activo: true, aseguradora: 'X', montoEstimado: 60000 } } });
+      await settle(page);
+      const legit = await page.evaluate(() => { const g = window.__garage, r = g.settingsDeRespaldo(g.state.settings);
+        return { ign: r.ignorados, keys: Object.keys(g.state.settings).filter(k => !(k in r.limpio)), same: JSON.stringify(r.limpio.revisiones) === JSON.stringify(g.state.settings.revisiones) }; });
+      eq(legit, { ign: [], keys: [], same: true }, 'un respaldo exportado por la app pasa entero');
+      // Respaldo manipulado.
+      const evil = JSON.stringify({ app: 'garage-radar', version: 1, refuels: [], expenses: [], settings: {
+        hack: { x: 1 }, __proto__x: 1, vehiculo: { nombre: 'A'.repeat(5000), anio: 'dos mil' }, vencimientos: { vtv: '2027-01-01', otra: '2027-01-01', oblea: 'mañana' },
+        cuentas: 'Visa', ultimoAceiteKm: -5, ultimoAceiteFecha: '2026-01-01', recurrentes: { seguro: { modo: 'mensual', diaVencimiento: 99, aseguradora: 7 }, raro: { modo: 'mensual' } } } });
+      const r = await page.evaluate(async t => { const g = window.__garage, p = g.buildJsonPlan(t); g.showPlanPreview(p);
+        return { ign: p.settingsIgnorados.sort(), s: p.settings }; }, evil);
+      eq(r.ign, ['__proto__x', 'cuentas', 'hack', 'oblea', 'otra', 'raro', 'ultimoAceiteKm'], 'claves ignoradas');
+      eq([r.s.vehiculo.nombre.length, r.s.vehiculo.anio, r.s.vencimientos, r.s.ultimoAceiteFecha, r.s.recurrentes.seguro.diaVencimiento, r.s.recurrentes.seguro.aseguradora],
+        [60, null, { vtv: '2027-01-01' }, '2026-01-01', null, ''], 'valores saneados');
+      assert(await page.locator('#imp-ign').isVisible(), 'la vista previa no avisa lo ignorado');
+      await page.locator('#imp-go').click();
+      await page.waitForFunction(() => window.__garage.state.settings.vencimientos.vtv === '2027-01-01');
+      await settle(page);
+      const after = await page.evaluate(() => { const s = window.__garage.state.settings; return { hack: 'hack' in s, cuentas: s.cuentas, nombre: s.vehiculo.nombre.length }; });
+      eq(after, { hack: false, cuentas: ['Efectivo', 'Visa'], nombre: 60 }, 'tras importar no entra lo ignorado');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('ventana temporal: costo por km y rendimiento solo con los últimos N meses', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       const r = await page.evaluate(async () => {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-znkD9q41ozbEp195d+db6LO53f9vAy7w01qGXYvfkA8=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ldqHQ0qa+2vTxEZCu0F9LJqnSV0jOUYWpn80vRFX4K8=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">
@@ -1440,13 +1440,51 @@ function expenseDeRespaldo(r) {
       ...(typeof r.vencimientoId === 'string' && (alertById(r.vencimientoId) || r.vencimientoId === 'seguro') ? { vencimientoId: r.vencimientoId } : {}),
       ...(noReiniciaDe(r).length ? { noReinicia: noReiniciaDe(r) } : {}), ...recFieldsOf(r), ...payFieldsOf(r) };
 }
+// T4.5: ajustes de un respaldo, copiados con lista blanca y tipos validados. Lo que no encaja se ignora y se informa.
+function settingsDeRespaldo(raw) {
+  const out = {}, ignorados = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { limpio: null, ignorados };
+  const txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+  const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  const fecha = v => typeof v === 'string' && isValidDate(v) && v.length <= 30;
+  const mapa = (v, fn, claves = null, max = 100) => {   // objeto { clave: valor } con claves conocidas (o cortas) y valores válidos
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const o = {};
+    for (const [k, x] of Object.entries(v).slice(0, max)) { if ((claves ? claves.has(k) : k.length <= 40) && fn(x, k)) o[k] = x; else ignorados.push(`${k}`); }
+    return o;
+  };
+  const itemIds = new Set([...SERVICE_ITEMS.map(a => a.id), ...DATE_ALERTS.map(a => a.key), ...Object.keys(REC_TIPOS), 'seguro']);
+  const kmKeys = new Set(SERVICE_ITEMS.map(a => a.key).concat('ultimoNeumaticosKm')), fKeys = new Set(SERVICE_ITEMS.map(a => a.fkey).concat('ultimoNeumaticosFecha'));
+  const recOk = r => r && typeof r === 'object' && REC_TIPOS[r.tipo] && ['mensual', 'manual'].includes(r.modo ?? REC_TIPOS[r.tipo].modo);
+  const recLimpio = (r, t) => ({ ...recDefaults(t), nombre: txt(r.nombre, 60) || REC_TIPOS[t].nombre, modo: r.modo === 'manual' ? 'manual' : r.modo === 'mensual' ? 'mensual' : REC_TIPOS[t].modo,
+    diaVencimiento: intIn(r.diaVencimiento, 1, 31, null), desde: isYM(r.desde) ? r.desde : null, proximo: fecha(r.proximo) ? datePart(r.proximo) : null,
+    mesesSugeridos: intIn(r.mesesSugeridos, 1, 24, 2), montoEstimado: num(r.montoEstimado, 0, 1e10) ? r.montoEstimado : null, aseguradora: txt(r.aseguradora, 60),
+    poliza: txt(r.poliza, 40), inicioPoliza: isYM(r.inicioPoliza) ? r.inicioPoliza : null, activo: r.activo !== false });
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === 'vehiculo' && v && typeof v === 'object') out.vehiculo = { nombre: txt(v.nombre, 60), modelo: txt(v.modelo, 60), anio: intIn(v.anio, 1900, 2100, null), tanque: num(v.tanque, 0, 500) ? v.tanque : null };
+    else if (k === 'vencimientos') { const m = mapa(v, x => fecha(x), itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'noAplica') { const m = mapa(v, x => typeof x === 'boolean', itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'pendientes') { const m = mapa(v, x => x === false || fecha(x), itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'revisiones') { const m = mapa(v, x => Array.isArray(x) && x.length <= 10 && x.every(r => r && fecha(r.fecha) && (r.km === null || r.km === undefined || num(r.km, 0, 2e6))), itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'migraciones') { const m = mapa(v, x => typeof x === 'boolean', null, 20); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'recurrentes') { const m = mapa(v, (x, t) => recOk({ ...x, tipo: t }), new Set(Object.keys(REC_TIPOS))); if (m) out[k] = Object.fromEntries(Object.entries(m).map(([t, x]) => [t, recLimpio(x, t)])); else ignorados.push(k); }
+    else if (k === 'cuentas' && Array.isArray(v) && v.length <= 40 && v.every(c => typeof c === 'string' && c.length <= 60)) out[k] = v;
+    else if (k === 'ipc') { const m = mapa(v, (x, ym) => isYM(ym) && num(x, -100, 100), null, 400); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'ipcFecha' && fecha(v)) out[k] = v;
+    else if (kmKeys.has(k) && num(v, 0, 2e6)) out[k] = v;
+    else if (fKeys.has(k) && fecha(v)) out[k] = v;
+    else ignorados.push(k);
+  }
+  return { limpio: out, ignorados: [...new Set(ignorados)] };
+}
 function buildJsonPlan(text) {
   let j;
   try { j = JSON.parse(text); } catch (e) { throw new Error('El archivo no es un JSON válido.'); }
   if (!j || j.app !== 'garage-radar' || j.version !== 1 || !Array.isArray(j.refuels) || !Array.isArray(j.expenses)) {
     throw new Error('No es un respaldo de Garage Radar (versión 1).');
   }
-  const plan = { source: 'Respaldo JSON', restaura: true, refuels: [], expenses: [], settings: j.settings && typeof j.settings === 'object' ? j.settings : null, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
+  const ajustes = settingsDeRespaldo(j.settings);
+  const plan = { source: 'Respaldo JSON', restaura: true, refuels: [], expenses: [], settings: ajustes.limpio, settingsIgnorados: ajustes.ignorados, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
   j.refuels.forEach((r, i) => {
     const d = refuelDeRespaldo(r);
     const err = checkRefuel(d); err ? plan.rejected.push({ section: 'Refuelling', fila: i + 1, motivo: err }) : plan.refuels.push(d);
@@ -1680,7 +1718,7 @@ async function executePlan(plan) {
     const cur = state.settings || {};
     if (plan.source.startsWith('Drivvo')) {   // solo completa el vehículo si estaba vacío
       if (!cur.vehiculo || !cur.vehiculo.nombre) patch.vehiculo = plan.settings.vehiculo;
-    } else Object.assign(patch, plan.settings);
+    } else Object.assign(patch, settingsDeRespaldo(plan.settings).limpio);   // T4.5: nunca el objeto crudo del archivo
   }
   patch = deepMerge(patch, migrateSettings({ ...state.settings, ...patch }));   // merge profundo: no pisa `recurrentes` ni `migraciones` del respaldo   // antes de serviceCounters: si no, un gasto viejo bloquearía la migración
   Object.assign(patch, serviceCounters([...state.expenses.filter(e => !plan.pisaExpenses.some(d => d.id === e.id)), ...plan.newExpenses, ...plan.pisaExpenses], { ...state.settings, ...patch }));
@@ -1703,8 +1741,10 @@ function exportBackup() {
   toast('Copia de seguridad lista: confirmá la descarga.', 'ok');
 }
 
+const IMPORT_MAX = 15 * 1048576;   // el export completo de Wallet (10.000+ filas) pesa unos 2 MB
 async function handleImportFile(file) {
   if (!file || faltaCargar(true)) return;   // sin los datos, los duplicados se verían como nuevos y pisarían lo editado
+  if (file.size > IMPORT_MAX) return openMessage('Archivo demasiado grande', `El archivo pesa ${nf(file.size / 1048576, 1)} MB y el máximo es ${nf(IMPORT_MAX / 1048576)} MB. Exportá solo el período o la cuenta que necesitás.`);
   try {
     const text = await file.text();
     const isJson = /\.json$/i.test(file.name) || /^\s*[{[]/.test(text);
@@ -1753,7 +1793,7 @@ function alertRowHTML(a) {
       const bits = [];
       if (a.kmPart) bits.push(`a los ${nf(a.kmPart.target)} km`);
       if (a.datePart) bits.push(`${fmtDate(a.datePart.iso)} · ${whenTxt(a.datePart.days)}`);
-      sub = `${a.sub} · próximo ${bits.join(' o ')}`;
+      sub = `${esc(a.sub)} · próximo ${bits.join(' o ')}`;
       big = a.main.by === 'km' ? `${nf(a.main.rem)}<small>km</small>` : `${nf(a.main.days)}<small>días</small>`;
     }
   }
@@ -2880,6 +2920,7 @@ function showPlanPreview(plan) {
       <table class="tbl" style="margin-top:8px"><tbody>${rows(plan.byFuel)}${rows(plan.byTipo)}</tbody></table></details>
     ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `${esc(r.section)} · fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
     ${plan.source.startsWith('Respaldo') && plan.settings ? '<p class="help">La configuración (vehículo, vencimientos y odómetros base) del respaldo se aplicará sobre la actual.</p>' : ''}
+    ${plan.settingsIgnorados && plan.settingsIgnorados.length ? `<p class="form-warn" id="imp-ign" role="status">Ajustes del respaldo que no se reconocen o tienen un formato inválido, y no se importan: ${esc(plan.settingsIgnorados.slice(0, 12).join(', '))}${plan.settingsIgnorados.length > 12 ? '…' : ''}.</p>` : ''}
     ${plan.source.startsWith('Drivvo') && state.expenses.some(e => e.origen === 'wallet') && plan.newExpenses.some(d => Object.values(REC_TIPOS).some(t => t.re.test(norm(d.tipo)))) ? '<p class="form-warn" id="imp-wl-orden" role="status">Ya importaste pagos de Wallet: los de seguro o patente de este archivo pueden quedar repetidos. Lo seguro es importar Drivvo antes que Wallet.</p>' : ''}
     ${plan.pisados ? `<p class="form-warn" id="imp-pisa" role="status">Registros que ya están y son distintos en el respaldo: <b>${nf(plan.pisados)}</b>. Se reemplazan por la versión del respaldo y no se puede deshacer: exportá una copia antes si querés conservar los actuales. Finanzas no se entera de este cambio.</p>` : ''}
     <p id="imp-status" class="help" role="status"></p>
@@ -3039,7 +3080,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });
