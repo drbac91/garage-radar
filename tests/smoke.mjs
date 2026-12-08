@@ -299,6 +299,35 @@ async function main() {
       await ctx.close();
     });
 
+    await test('T5.1 borrar y deshacer restaura el gasto con el mismo ID; pasados 5 s el borrado queda firme', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
+      await settle(page);
+      const antes = await page.evaluate(() => { const g = window.__garage; return { n: g.state.expenses.length, aceite: g.state.settings.ultimoAceiteKm }; });
+      await goTab(page, 'gastos');
+      const id = await page.evaluate(() => window.__garage.state.expenses.find(e => e.tipo === 'Seguro Automotor').id);
+      await page.locator(`[data-action=del-expense][data-id="${id}"]`).click();
+      eq(await page.evaluate(() => window.__garage.state.expenses.length), antes.n - 1, 'desaparece al instante');
+      const undo = page.locator('.toast.undo button');
+      assert(await undo.isVisible(), 'falta el botón Deshacer');
+      const box = await undo.boundingBox(), bar = await page.locator('#tabbar').boundingBox();
+      assert(box.y + box.height <= bar.y, 'el toast tapa la barra inferior');
+      await undo.click();
+      await settle(page);
+      const r1 = await page.evaluate(i => { const g = window.__garage; return { n: g.state.expenses.length, esta: g.state.expenses.some(e => e.id === i), store: g.store.__debug ? null : true, aceite: g.state.settings.ultimoAceiteKm }; }, id);
+      eq([r1.n, r1.esta, r1.aceite], [antes.n, true, antes.aceite], 'deshacer restaura el mismo ID y los contadores');
+      await page.waitForTimeout(5300);
+      eq(await page.evaluate(i => window.__garage.state.expenses.some(e => e.id === i), id), true, 'deshacer no deja un borrado programado');
+      // Borrar sin deshacer: a los 5 s se borra en el almacén (una suscripción nueva tampoco lo trae).
+      await page.locator(`[data-action=del-expense][data-id="${id}"]`).click();
+      await page.waitForTimeout(5300);
+      const r2 = await page.evaluate(i => new Promise(res => { const g = window.__garage; const un = g.store.subscribe('expenses', d => { res({ store: d.some(e => e.id === i), n: g.state.expenses.length }); setTimeout(() => un && un(), 0); }); }), id);
+      eq(r2, { store: false, n: antes.n - 1 }, 'borrado firme');
+      eq(await page.locator('.toast.undo').count(), 0, 'el toast se va');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('ventana temporal: costo por km y rendimiento solo con los últimos N meses', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       const r = await page.evaluate(async () => {
@@ -813,7 +842,7 @@ async function main() {
       eq(await counter(), [212000, '2026-10-01'], 'contador tras editar el gasto viejo');
       // Borrar el gasto más reciente no deja el contador por debajo de otro gasto.
       await page.locator('[data-action=del-expense][data-id=new]').click();
-      await page.locator('#confirm-ok').click();
+      await page.waitForTimeout(5300);   // T5.1: sin confirmación; el borrado queda firme a los 5 s
       await page.waitForFunction(() => window.__garage.state.expenses.length === 1);
       await settle(page);
       eq(await counter(), [212000, '2026-10-01'], 'contador tras borrar el gasto más reciente');

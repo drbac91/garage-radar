@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ldqHQ0qa+2vTxEZCu0F9LJqnSV0jOUYWpn80vRFX4K8=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6yBC6WF1YCm+teOf9pycrzXBj9rM6q+kg8cIbEAOhoY=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">
@@ -292,6 +292,7 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
 #toasts{position:fixed;left:0;right:0;bottom:calc(var(--bar-h) + 90px + env(safe-area-inset-bottom));z-index:80;display:grid;gap:8px;justify-items:center;padding:0 16px;pointer-events:none}
 .toast{pointer-events:auto;background:#262536;border:1px solid var(--line);border-left:4px solid var(--blue);padding:11px 14px;border-radius:.8rem;max-width:460px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .toast.err{border-left-color:var(--red)}.toast.ok{border-left-color:var(--green)}
+.toast.undo{display:flex;align-items:center;gap:12px;border-left-color:var(--yellow)}.toast.undo .btn{flex:none;min-height:40px}
 @media(min-width:768px){#toasts{bottom:calc(24px + env(safe-area-inset-bottom))}}
 
 /* Acción rápida: botón flotante + hoja de elección */
@@ -931,6 +932,37 @@ function createFirestoreStore(uid) {
   };
 }
 
+/* ---- T5.1: borrar con "Deshacer". El registro desaparece al instante, pero recién se borra (y se avisa a Finanzas)
+   a los 5 s. Si cerrás la app antes, se borra al salir (pagehide); si no llega a salir, el registro vuelve. ---- */
+const DESHACER_MS = 5000;
+const borrando = new Map();   // id → { n, commit }
+const sinBorrando = (n, data) => borrando.size ? data.filter(d => !(borrando.has(d.id) && borrando.get(d.id).n === n)) : data;
+function borrarConDeshacer(n, docs, msg, alConfirmar) {
+  let hecho = false;
+  const ids = docs.map(d => d.id);
+  const commit = async () => {
+    if (hecho) return; hecho = true; clearTimeout(timer); t.remove();
+    try { docs.length > 1 ? await store.removeMany(n, ids) : await store.remove(n, ids[0]); alConfirmar(); }
+    finally { ids.forEach(id => borrando.delete(id)); }
+  };
+  const undo = () => {
+    if (hecho) return; hecho = true; clearTimeout(timer); t.remove();
+    ids.forEach(id => borrando.delete(id));
+    state[n] = [...state[n].filter(d => !ids.includes(d.id)), ...docs]; scheduleRender();
+    toast('Listo, no se borró.', 'ok');
+  };
+  ids.forEach(id => borrando.set(id, { n, commit }));
+  state[n] = state[n].filter(d => !ids.includes(d.id)); scheduleRender();
+  const t = document.createElement('div');
+  t.className = 'toast undo'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span>${esc(msg)}</span><button class="btn btn-ghost btn-sm" type="button">Deshacer</button>`;
+  t.querySelector('button').addEventListener('click', undo);
+  $('#toasts').appendChild(t);
+  const timer = setTimeout(commit, DESHACER_MS);
+  return { commit, undo };
+}
+window.addEventListener('pagehide', () => { for (const { commit } of new Set([...borrando.values()])) commit(); });
+
 function startSession() {
   stopSession();
   state.loaded = { refuels: false, expenses: false, settings: false }; state.fresh = { refuels: false, expenses: false, settings: false };
@@ -939,7 +971,7 @@ function startSession() {
   ['refuels', 'expenses', 'settings'].forEach(n => {
     unsubs.push(store.subscribe(n, (data, fromCache) => {
       const llego = !state.fresh[n] && !fromCache;
-      state[n] = data; state.loaded[n] = true; state.fresh[n] = !fromCache; scheduleRender();
+      state[n] = n === 'settings' ? data : sinBorrando(n, data); state.loaded[n] = true; state.fresh[n] = !fromCache; scheduleRender();
       if (n === 'settings' && !fromCache) {   // una caché vieja no debe pisar lo que otro dispositivo ya migró
         const patch = migrateSettings(data);
         if (Object.keys(patch).length) store.saveSettings(patch);
@@ -2983,11 +3015,9 @@ const actions = {
   'quick-add': () => openQuickAdd(),
   'quick-refuel': () => openRefuelModal(null),
   'quick-expense': () => openExpenseModal(null),
-  'del-refuel': async el => {
+  'del-refuel': el => {
     const r = state.refuels.find(x => x.id === el.dataset.id); if (!r) return;
-    if (await confirmDialog({ title: 'Eliminar carga', message: `Se eliminará la carga del ${fmtDate(r.fecha)} (${nf(r.odometro)} km, ${money(r.costoTotal)}).` })) {
-      await store.remove('refuels', r.id); fzCambio('combustible', r, true); toast('Carga eliminada.');
-    }
+    borrarConDeshacer('refuels', [r], `Carga del ${fmtDate(r.fecha)} eliminada.`, () => fzCambio('combustible', r, true));
   },
   'more-refuels': () => { state.ui.fuelLimit += 20; renderAll(); },
   'set-win': el => { state.ui.win = Number(el.dataset.win); renderAll(); },
@@ -2995,9 +3025,9 @@ const actions = {
   'new-expense': () => openExpenseModal(null),
   'new-visit': () => openVisitModal(),
   'edit-expense': el => { const e = state.expenses.find(x => x.id === el.dataset.id); if (e) openExpenseModal(e); },
-  'del-expense': async el => {
+  'del-expense': el => {
     const e = state.expenses.find(x => x.id === el.dataset.id); if (!e) return;
-    if (await confirmDialog({ title: 'Eliminar gasto', message: `Se eliminará “${e.tipo}” del ${fmtDate(e.fecha)} (${money(e.monto)}).` })) { await store.remove('expenses', e.id); fzCambio('gasto', e, true); toast('Gasto eliminado.'); }
+    borrarConDeshacer('expenses', [e], `“${e.tipo}” eliminado.`, () => fzCambio('gasto', e, true));
   },
   'del-group': async el => {
     const g = groupExpenses(state.expenses).find(x => x.key === el.dataset.key); if (!g) return;
@@ -3080,7 +3110,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, borrarConDeshacer, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });
