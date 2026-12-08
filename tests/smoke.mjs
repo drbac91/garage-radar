@@ -16,8 +16,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
 const TODAY = '2026-11-05T12:00:00';   // reloj fijo: las alertas por fecha no dependen del día en que se corre
 const INJECT = process.env.SMOKE_INJECT_ERROR === '1';
-// SMOKE_TAILWIND_JS=<archivo.js> sirve ese script en lugar de cdn.tailwindcss.com, para correr en entornos sin acceso a ese CDN.
-const TAILWIND_STUB = process.env.SMOKE_TAILWIND_JS ? await readFile(process.env.SMOKE_TAILWIND_JS, 'utf8') : null;
 
 const results = [];
 let current = null;
@@ -49,7 +47,7 @@ async function openDemo(browser, base) {
   const errors = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-  if (TAILWIND_STUB) await page.route('https://cdn.tailwindcss.com/**', r => r.fulfill({ contentType: 'text/javascript', body: TAILWIND_STUB }));
+  page.on('request', r => { const u = r.url(); if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(u)) errors.push(`request a terceros: ${u}`); });   // T4.2: nada de CDN
   await page.clock.setFixedTime(new Date(TODAY));
   await page.addInitScript(() => { window.gx = k => document.querySelector('#gx-' + k)?.value ?? null; });
   await page.goto(base + '/index.html?demo=1');
