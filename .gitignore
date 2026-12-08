@@ -12,3 +12,4 @@ autolog-backup-*.json
 node_modules/
 # Respaldos automáticos de Firestore (datos personales)
 respaldos/
+*-debug.log

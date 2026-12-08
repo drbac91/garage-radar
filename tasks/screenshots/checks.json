@@ -1,0 +1,107 @@
+[
+  {
+    "pantalla": "01-resumen-vacio",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "02-vencimientos-vacio",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "03-onboarding",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "04-importar-respaldo-preview",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "05-importar-wallet-preview",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "06-resumen",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "07-vencimientos",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "08-cargas",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "09-gastos",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "10-metricas",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "11-ajustes",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "06-resumen",
+    "ok": true,
+    "detalle": "encabezado del odómetro: \"Km estimados ≈215.834km\""
+  },
+  {
+    "pantalla": "12-registrar-pago",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "13-historial-recurrente",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "14-registrar-rapido",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "15-nueva-carga",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "16-actualizar-km",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "17-borrar-deshacer",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "17-borrar-deshacer",
+    "ok": true,
+    "detalle": "toast vs barra/+: {\"tabbar\":false,\"fab\":false,\"top\":626,\"bottom\":690}"
+  },
+  {
+    "pantalla": "18-sin-conexion-pendiente",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  },
+  {
+    "pantalla": "19-error-escritura",
+    "ok": true,
+    "detalle": "ancho del documento 390px"
+  }
+]

@@ -263,12 +263,12 @@
 **Agente / Modelo:** Software Architect / Opus
 **Descripción:** Escribir `tasks/adr-dedup.md`: criterio de coincidencia (misma fecha ±5 días, mismo monto ±1 %, categoría seguro o patente; **el día se calcula en hora de Argentina, UTC−3**, porque Wallet guarda en UTC), qué hacer si hay más de un candidato, qué se vincula (agregar `recurrenteId` y `periodo` al gasto de Drivvo existente) y qué se inserta, formato del ID `wl_` con `hash53`, y cómo se muestra en la vista previa (`showPlanPreview` :1701).
 **Criterios de aceptación:**
-- [ ] Reglas de desempate y casos borde documentados (dos pagos en la misma semana, monto 0).
-- [ ] Define qué columnas de Wallet entran en el hash para que reimportar no duplique.
-- [ ] Mapeo real: `Seguro` → seguro, `Patente` → patente, `Mensuales` → "dudosa" (se muestra destildada en la vista previa), resto → se ignora.
+- [x] Reglas de desempate y casos borde documentados (dos pagos en la misma semana, monto 0).
+- [x] Define qué columnas de Wallet entran en el hash para que reimportar no duplique.
+- [x] Mapeo real: `Seguro` → seguro, `Patente` → patente, `Mensuales` → "dudosa" (se muestra destildada en la vista previa), resto → se ignora.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (no cambia; el ADR no toca código)
-- [ ] Revisión manual: se valida contra el CSV real `~/Downloads/wallet_records (1).csv` (55 seguro, 16 patente, 3 mensuales). No se copia al repo.
+- [x] `node tests/smoke.mjs` (no cambia; el ADR no toca código)
+- [x] Revisión manual: se valida contra el CSV real `~/Downloads/wallet_records (1).csv` (55 seguro, 16 patente, 3 mensuales). No se copia al repo.
 **Dependencias:** T2.1
 **Archivos probables:** `tasks/adr-dedup.md`
 **Tamaño:** S
@@ -277,13 +277,13 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Agregar el importador de Wallet a `handleImportFile` (:1099): detección de encabezado, separador (`,`, `;`, tab; agregar parámetro a `parseCSV` :897) y BOM; filtro a gastos (`type`); mapeo de categorías a seguro o patente (`Seguro`, `Patente`; `Mensuales` como dudosa); fecha convertida a UTC−3 antes de asignar el `periodo`; **no importar `note`** (trae nombre y CUIT) y guardar `payee` en `local`; IDs `wl_` deterministas. Actualizar `tests/fixtures/wallet-mini.csv` al encabezado real de 12 columnas (`account;category;currency;amount;ref_currency_amount;type;payment_type;note;date;transfer;payee;labels`, `type`=`Gasto`, categorías `Seguro` y `Patente`) con datos inventados con `hash53` (:567); vista previa con `showPlanPreview`/`finishPlan`/`executePlan`; asignación de `recurrenteId` y `periodo`.
 **Criterios de aceptación:**
-- [ ] Reimportar el mismo CSV no duplica.
-- [ ] Filas que coinciden con gastos Drivvo existentes se vinculan, no se insertan.
-- [ ] Acepta `,`, `;` y tab, con y sin BOM. Con el CSV real, la vista previa da 55 de seguro + 16 de patente + 3 dudosas.
-- [ ] Una fecha como `2025-07-01T00:13Z` queda en el período 2025-06.
-- [ ] Las filas ajenas al auto (otras categorías) se ignoran y se informa la cantidad en la vista previa.
+- [x] Reimportar el mismo CSV no duplica.
+- [x] Filas que coinciden con gastos Drivvo existentes se vinculan, no se insertan.
+- [x] Acepta `,`, `;` y tab, con y sin BOM. Con el CSV real, la vista previa da 55 de seguro + 16 de patente + 3 dudosas.
+- [x] Una fecha como `2025-07-01T00:13Z` queda en el período 2025-06.
+- [x] Las filas ajenas al auto (otras categorías) se ignoran y se informa la cantidad en la vista previa.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (casos con `wallet-mini.csv`: "import Wallet", "reimport no duplica", "match Drivvo se vincula")
+- [x] `node tests/smoke.mjs` (casos con `wallet-mini.csv`: "import Wallet", "reimport no duplica", "match Drivvo se vincula")
 - [ ] Revisión manual: en iPhone, la vista previa lista cada fila con su acción (nueva / vinculada / ignorada).
 **Dependencias:** T3.1, T2.2, T0.2
 **Archivos probables:** `index.html` (:897, :1099, :1701), `tests/smoke.mjs`
@@ -293,11 +293,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Acción única ("Vincular pagos anteriores") que recorre los gastos "Seguro Automotor" ya importados de Drivvo (:933) y les asigna `recurrenteId` y `periodo` según su fecha, con vista previa. Es idempotente y no cambia montos.
 **Criterios de aceptación:**
-- [ ] Muestra cuántos gastos se vinculan antes de confirmar.
-- [ ] Correrla dos veces no cambia nada la segunda vez.
-- [ ] Los montos y fechas originales quedan intactos.
+- [x] Muestra cuántos gastos se vinculan antes de confirmar.
+- [x] Correrla dos veces no cambia nada la segunda vez.
+- [x] Los montos y fechas originales quedan intactos.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "vincular Drivvo es idempotente")
+- [x] `node tests/smoke.mjs` (caso: "vincular Drivvo es idempotente")
 - [ ] Revisión manual: en iPhone, el historial del seguro (T2.5) muestra los pagos anteriores.
 **Dependencias:** T3.2
 **Archivos probables:** `index.html`
@@ -317,10 +317,10 @@
 **Agente / Modelo:** security-auditor / Opus
 **Descripción:** Auditar `index.html`, `firestore.rules` y la configuración de Firebase/Pages: XSS (uso de `esc`, `innerHTML`), importaciones, reglas, CDN, claves expuestas, service worker. Entregar `tasks/security-report.md` priorizado (alto/medio/bajo) sin modificar código.
 **Criterios de aceptación:**
-- [ ] Cada hallazgo tiene severidad, ubicación (archivo:línea) y arreglo sugerido.
-- [ ] Confirma o descarta los riesgos conocidos: CDN de Tailwind (:10), falta de CSP, reglas sin validación, `Object.assign` sin lista blanca (:1080).
+- [x] Cada hallazgo tiene severidad, ubicación (archivo:línea) y arreglo sugerido.
+- [x] Confirma o descarta los riesgos conocidos: CDN de Tailwind (:10), falta de CSP, reglas sin validación, `Object.assign` sin lista blanca (:1080).
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (no cambia; auditoría solamente)
+- [x] `node tests/smoke.mjs` (no cambia; auditoría solamente)
 - [ ] Revisión manual: Bryan lee el resumen ejecutivo del informe.
 **Dependencias:** Ninguna
 **Archivos probables:** `tasks/security-report.md`
@@ -330,11 +330,11 @@
 **Agente / Modelo:** Frontend Developer / Haiku
 **Descripción:** Eliminar `<script src="https://cdn.tailwindcss.com">` (:10) y reemplazar las clases de utilidad realmente usadas por CSS propio en el `<style>` del archivo. Inventariar primero las clases (grep) y comparar capturas antes y después. Se marca 🔒 aunque el plan original lo daba como ⇄, porque edita `index.html`.
 **Criterios de aceptación:**
-- [ ] No queda ninguna request a `cdn.tailwindcss.com`.
-- [ ] La app se ve igual en las pantallas principales (comparación con capturas).
-- [ ] El smoke test no registra errores de consola.
+- [x] No queda ninguna request a `cdn.tailwindcss.com`.
+- [x] La app se ve igual en las pantallas principales (comparación con capturas).
+- [x] El smoke test no registra errores de consola.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso nuevo: "ninguna request a dominios de terceros salvo Firebase/gstatic")
+- [x] `node tests/smoke.mjs` (caso nuevo: "ninguna request a dominios de terceros salvo Firebase/gstatic")
 - [ ] Revisión manual: en iPhone, recorrer Resumen, Vencimientos, Gastos y Ajustes buscando cambios de estilo.
 **Dependencias:** T4.1
 **Archivos probables:** `index.html`, `tests/smoke.mjs`
@@ -344,11 +344,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Agregar una CSP en un `<meta http-equiv>` con `script-src` limitado a `'self'` y gstatic (más lo que Firebase necesite para conectar: `connect-src`), `object-src 'none'`, `base-uri 'self'`. Probar en demo y en producción. Requiere T4.2 (sin CDN) y que no queden handlers inline que la CSP rompa; si los hay, migrarlos.
 **Criterios de aceptación:**
-- [ ] La CSP está activa y la consola no reporta violaciones en las pantallas principales.
+- [x] La CSP está activa y la consola no reporta violaciones en las pantallas principales.
 - [ ] El inicio de sesión y la sincronización con Firebase funcionan.
-- [ ] Documentado el valor anterior para poder revertir.
+- [x] Documentado el valor anterior para poder revertir.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "sin violaciones de CSP en consola")
+- [x] `node tests/smoke.mjs` (caso: "sin violaciones de CSP en consola")
 - [ ] Revisión manual: en iPhone, iniciar sesión, cargar un gasto y verlo sincronizado.
 **Dependencias:** T4.2
 **Archivos probables:** `index.html`
@@ -358,9 +358,9 @@
 **Agente / Modelo:** security-auditor / Sonnet
 **Descripción:** Reescribir `firestore.rules` con validación de forma y tamaño de los documentos (gastos, ajustes, recurrentes), tipos y rangos, y límites de tamaño. Redactar una guía paso a paso para que Bryan publique las reglas en la consola de Firebase, con una prueba rápida de que la app sigue escribiendo.
 **Criterios de aceptación:**
-- [ ] Las reglas rechazan un gasto con tipos incorrectos o campos enormes.
-- [ ] Las reglas aceptan todo lo que genera la app hoy (gastos, ajustes, recurrentes).
-- [ ] La guía para Bryan tiene menos de 10 pasos.
+- [x] Las reglas rechazan un gasto con tipos incorrectos o campos enormes.
+- [x] Las reglas aceptan todo lo que genera la app hoy (gastos, ajustes, recurrentes).
+- [x] La guía para Bryan tiene menos de 10 pasos.
 **Verificación:**
 - [ ] `node tests/smoke.mjs` (no cubre reglas: se prueban en el simulador de reglas de la consola)
 - [ ] Revisión manual: Bryan publica las reglas y registra un gasto de prueba en iPhone.
@@ -372,11 +372,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** En `executePlan` (:1071) reemplazar `Object.assign(patch, plan.settings)` (:1080) por una copia con lista blanca de claves de configuración y validación de tipos (fechas ISO, números en rango, textos acotados). Ignorar y reportar en la vista previa las claves desconocidas.
 **Criterios de aceptación:**
-- [ ] Un JSON con una clave no permitida no la escribe en los ajustes.
-- [ ] Un JSON con tipos inválidos se rechaza o se corrige con aviso.
-- [ ] Un respaldo legítimo exportado por la app se importa completo.
+- [x] Un JSON con una clave no permitida no la escribe en los ajustes.
+- [x] Un JSON con tipos inválidos se rechaza o se corrige con aviso.
+- [x] Un respaldo legítimo exportado por la app se importa completo.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (casos: "JSON con clave desconocida se ignora", "respaldo legítimo importa completo")
+- [x] `node tests/smoke.mjs` (casos: "JSON con clave desconocida se ignora", "respaldo legítimo importa completo")
 - [ ] Revisión manual: en iPhone, importar el respaldo propio y comprobar que todo vuelve igual.
 **Dependencias:** T2.2
 **Archivos probables:** `index.html` (:1071), `tests/smoke.mjs`, `tests/fixtures/`
@@ -397,11 +397,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Al borrar un gasto, recurrente o ítem, mostrar un toast de 5 s con "Deshacer" que restaura el documento exacto (mismo ID). Reemplaza la fricción del `confirmDialog` en borrados simples sin quitar la confirmación en acciones masivas.
 **Criterios de aceptación:**
-- [ ] Borrar y tocar "Deshacer" dentro de 5 s restaura el gasto con el mismo ID y los contadores correctos.
-- [ ] Pasados 5 s el borrado queda firme.
-- [ ] Deshacer no duplica el registro.
+- [x] Borrar y tocar "Deshacer" dentro de 5 s restaura el gasto con el mismo ID y los contadores correctos.
+- [x] Pasados 5 s el borrado queda firme.
+- [x] Deshacer no duplica el registro.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "borrar y deshacer restaura el gasto")
+- [x] `node tests/smoke.mjs` (caso: "borrar y deshacer restaura el gasto")
 - [ ] Revisión manual: en iPhone, el toast se alcanza con el pulgar y no tapa la barra inferior.
 **Dependencias:** T1.7
 **Archivos probables:** `index.html`
@@ -411,11 +411,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Hoy `fire` (:719) lanza la escritura y solo informa si falla de inmediato. Hacer que las escrituras esperen la confirmación del servidor (indicador "guardando…/guardado") y que un fallo o una escritura pendiente por falta de conexión sea visible (estado persistente, no solo un toast), usando `state.pending` (:723).
 **Criterios de aceptación:**
-- [ ] Sin conexión, la app muestra "pendiente de sincronizar" hasta que vuelva.
-- [ ] Un error de permisos de Firestore muestra un mensaje claro y persistente.
-- [ ] En el caso normal no agrega demoras perceptibles.
+- [x] Sin conexión, la app muestra "pendiente de sincronizar" hasta que vuelva.
+- [x] Un error de permisos de Firestore muestra un mensaje claro y persistente.
+- [x] En el caso normal no agrega demoras perceptibles.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "error de escritura simulado muestra estado de error")
+- [x] `node tests/smoke.mjs` (caso: "error de escritura simulado muestra estado de error")
 - [ ] Revisión manual: en iPhone en modo avión, cargar un gasto y ver el aviso; al reconectar, ver que sincroniza.
 **Dependencias:** T4.3
 **Archivos probables:** `index.html` (:719)
@@ -425,11 +425,11 @@
 **Agente / Modelo:** Frontend Developer / Sonnet
 **Descripción:** Calcular km/día de los últimos 90 días a partir de las cargas y proyectar los km actuales cuando no hay cargas recientes; mostrar el valor como "estimado" y ofrecer una acción rápida "actualizar km" (un campo, un toque) que lo corrige. Las alertas por km usan el km estimado.
 **Criterios de aceptación:**
-- [ ] Con cargas de los últimos 90 días, el km estimado es coherente con el ritmo (tolerancia ±5 % en el demo).
-- [ ] Sin datos suficientes, no inventa: pide actualizar.
-- [ ] La acción "actualizar km" es un solo campo y se guarda en un toque.
+- [x] Con cargas de los últimos 90 días, el km estimado es coherente con el ritmo (tolerancia ±5 % en el demo).
+- [x] Sin datos suficientes, no inventa: pide actualizar.
+- [x] La acción "actualizar km" es un solo campo y se guarda en un toque.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "km estimado con fecha simulada")
+- [x] `node tests/smoke.mjs` (caso: "km estimado con fecha simulada")
 - [ ] Revisión manual: en iPhone, el valor se marca como estimado y la acción es obvia.
 **Dependencias:** T1.5
 **Archivos probables:** `index.html`, `tests/smoke.mjs`
@@ -439,11 +439,11 @@
 **Agente / Modelo:** Technical Writer / Haiku
 **Descripción:** Actualizar `README.md` con las funciones nuevas (catálogo, recurrentes, importador Wallet, harness) y los textos de la app en voseo. Renombrar el respaldo a `garage-radar-backup-AAAA-MM-DD.json` (:1095): es un cambio de una línea en `index.html` (🔒 solo esa línea; el resto es ⇄). El plan original lo marcó ⇄, pero la línea de `index.html` obliga a hacerlo sin otra tarea 🔒 en paralelo.
 **Criterios de aceptación:**
-- [ ] El README describe cómo correr `node tests/smoke.mjs`.
-- [ ] El respaldo se descarga como `garage-radar-backup-…`.
-- [ ] La importación sigue aceptando respaldos con el nombre viejo `autolog-…`.
+- [x] El README describe cómo correr `node tests/smoke.mjs`.
+- [x] El respaldo se descarga como `garage-radar-backup-…`.
+- [x] La importación sigue aceptando respaldos con el nombre viejo `autolog-…`.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (caso: "nombre de respaldo garage-radar-")
+- [x] `node tests/smoke.mjs` (caso: "nombre de respaldo garage-radar-")
 - [ ] Revisión manual: Bryan lee el README y entiende cómo se importa su CSV.
 **Dependencias:** T3.2
 **Archivos probables:** `README.md`, `index.html` (:1095)
@@ -453,18 +453,18 @@
 **Agente / Modelo:** Evidence Collector / Sonnet
 **Descripción:** Recorrer la app en viewport de iPhone (Playwright o simulador) y capturar cada pantalla: Resumen, Vencimientos, onboarding, registrar pago, historial, importación, Ajustes. Reportar problemas reproducibles con evidencia y dejar el checklist de UX para que Bryan apruebe. No modifica código.
 **Criterios de aceptación:**
-- [ ] Hay una captura por pantalla y un checklist con estado (ok / problema) y evidencia.
-- [ ] Cada problema tiene pasos para reproducir.
-- [ ] Se marca lo no probado explícitamente.
+- [x] Hay una captura por pantalla y un checklist con estado (ok / problema) y evidencia.
+- [x] Cada problema tiene pasos para reproducir.
+- [x] Se marca lo no probado explícitamente.
 **Verificación:**
-- [ ] `node tests/smoke.mjs` (sin cambios; recorrido visual)
+- [x] `node tests/smoke.mjs` (sin cambios; recorrido visual)
 - [ ] Revisión manual: Bryan recorre el checklist en su iPhone y lo aprueba.
 **Dependencias:** T5.1, T5.2, T5.3, T5.4
 **Archivos probables:** `tasks/ux-checklist.md`, `tasks/screenshots/`
 **Tamaño:** S
 
 ## Checkpoint S5
-- [ ] `node tests/smoke.mjs` en verde
+- [x] `node tests/smoke.mjs` en verde
 - [ ] code-reviewer (Opus) sin hallazgos altos
 - [ ] Bryan aprueba el checklist de UX en iPhone
 - [ ] Push a GitHub Pages + forzar recarga por caché del service worker

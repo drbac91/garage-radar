@@ -2,17 +2,18 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-w3FgTFJWXtkDTN763TNhNrGu49UNUfUn4tfHFMPHqGU=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">
 <title>Garage Radar</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M12 12l6-6'/%3E%3C/svg%3E">
-<script src="https://cdn.tailwindcss.com"></script>
 <style>
 /* ==========================================================================
    Garage Radar · tokens del tema oscuro.
-   Estos estilos propios cubren todo lo crítico: si el CDN de Tailwind no carga
-   (sin conexión) la app sigue siendo legible y usable.
+   Todo el CSS vive en este archivo: no se carga ningún estilo ni script de terceros
+   (T4.2: el CDN de Tailwind se reemplazó por el <style id="tw-base"> del final del <head>).
    ========================================================================== */
 :root{
   --bg:#09080f; --bg2:#0c0b14; --card:#161520; --card2:#1d1c2a; --field:#0f0e18;
@@ -74,12 +75,14 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .brand-name{margin:0;font-size:17px;font-weight:900;letter-spacing:-.01em;line-height:1.1}
 .brand-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .odo{text-align:right}
+button.odo{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:right;cursor:pointer}
+.odo-label.est{color:var(--yellow)}
 .odo-label{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
 .odo-val{font-size:26px;font-weight:900;line-height:1;letter-spacing:-.02em}
 .odo-val small{font-size:12px;font-weight:700;color:var(--muted);margin-left:3px}
 .sync{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:-6px 0 14px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
-.dot[data-s=off]{background:var(--red)}.dot[data-s=wait]{background:var(--yellow)}.dot[data-s=demo]{background:var(--violet)}
+.dot[data-s=off]{background:var(--red)}.dot[data-s=err]{background:var(--red);box-shadow:0 0 0 3px rgba(255,59,78,.3)}.dot[data-s=wait]{background:var(--yellow)}.dot[data-s=demo]{background:var(--violet)}
 .banner{background:rgba(255,59,78,.12);border:1px solid rgba(255,59,78,.35);color:#ffb3bb;border-radius:.8rem;padding:10px 12px;margin-bottom:14px;font-size:13px}
 
 /* Botones y campos */
@@ -254,6 +257,7 @@ button.alert{cursor:pointer}
 .sheet-foot.sticky{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));background:var(--card);padding:10px 0 calc(10px + env(safe-area-inset-bottom));margin-bottom:calc(-18px - env(safe-area-inset-bottom));z-index:1}   /* pago recurrente: "Guardar" siempre a mano (≤ 3 toques) */
 .check{display:flex;gap:10px;align-items:center;font-size:14px}
 .check input{width:20px;height:20px;accent-color:var(--green)}
+[data-wl-dudosa]{width:20px;height:20px;accent-color:var(--green);vertical-align:middle;margin:0 4px 0 0}
 .alert[data-action]{cursor:pointer;transition:transform .35s var(--spring),background-color .2s}
 .alert[data-action]:active{transform:scale(.985);transition-duration:80ms}
 .alert[data-action]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -291,6 +295,7 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
 #toasts{position:fixed;left:0;right:0;bottom:calc(var(--bar-h) + 90px + env(safe-area-inset-bottom));z-index:80;display:grid;gap:8px;justify-items:center;padding:0 16px;pointer-events:none}
 .toast{pointer-events:auto;background:#262536;border:1px solid var(--line);border-left:4px solid var(--blue);padding:11px 14px;border-radius:.8rem;max-width:460px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .toast.err{border-left-color:var(--red)}.toast.ok{border-left-color:var(--green)}
+.toast.undo{display:flex;align-items:center;gap:12px;border-left-color:var(--yellow)}.toast.undo .btn{flex:none;min-height:40px}
 @media(min-width:768px){#toasts{bottom:calc(24px + env(safe-area-inset-bottom))}}
 
 /* Acción rápida: botón flotante + hoja de elección */
@@ -323,6 +328,10 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
   .tabbar{background:var(--card)}
 }
 </style>
+<!-- Base de Tailwind 3.4 (preflight + las pocas utilidades que usa la app: font-black, rounded-2xl, sticky, hidden…), MIT.
+     Generado una vez con `npx tailwindcss@3 --minify --content index.html` para reemplazar el CDN (T4.2). Va después del CSS
+     propio, en el mismo orden en que lo inyectaba el CDN. Clases nuevas: escribirlas en el <style> de arriba, no en Tailwind. -->
+<style id="tw-base">*,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/*! tailwindcss v3.4.19 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.sticky{position:sticky}.inline{display:inline}.inline-flex{display:inline-flex}.table{display:table}.hidden{display:none}.transform{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.rounded-2xl{border-radius:1rem}.font-black{font-weight:900}.filter{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.transition{transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,-webkit-backdrop-filter;transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,backdrop-filter;transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,backdrop-filter,-webkit-backdrop-filter;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}.ease-in{transition-timing-function:cubic-bezier(.4,0,1,1)}.ease-out{transition-timing-function:cubic-bezier(0,0,.2,1)}</style>
 </head>
 <body>
 <noscript><div class="center"><p>Garage Radar necesita JavaScript habilitado.</p></div></noscript>
@@ -369,10 +378,10 @@ details.more-info summary{cursor:pointer;color:var(--blue);font-weight:700;font-
         <div class="brand-sub" id="hdr-vehicle">Mi vehículo</div>
       </div>
     </div>
-    <div class="odo">
-      <div class="odo-label">Km actuales</div>
+    <button class="odo" type="button" data-action="update-km" aria-label="Actualizar los km actuales">
+      <div class="odo-label" id="hdr-km-label">Km actuales</div>
       <div class="odo-val num font-black" id="hdr-km">—</div>
-    </div>
+    </button>
   </header>
   <div class="sync"><span class="dot" id="hdr-dot"></span><span id="hdr-sync">Conectando…</span></div>
   <div id="global-error" class="banner" role="alert" hidden></div>
@@ -798,6 +807,24 @@ function friendlyError(e) {
   if (code.includes('operation-not-allowed')) return 'El acceso con Google no está habilitado en Firebase Auth.';
   return e?.message || 'Ocurrió un error inesperado.';
 }
+/* T5.2: estado de las escrituras. "Pendiente" sale de hasPendingWrites de cada colección (antes la última suscripción
+   pisaba a las otras). Un error queda fijo (aviso + punto rojo) hasta que otra escritura se confirma en el servidor. */
+function setPending(n, v) {
+  state.pendingBy[n] = v;
+  const p = Object.values(state.pendingBy).some(Boolean);
+  if (p !== state.pending) { state.pending = p; if (state.user) renderHeader(derive()); }
+}
+function writeFailed(e) {
+  const msg = friendlyError(e);
+  state.writeError = msg;
+  showGlobalError(`No se pudo guardar: ${msg} Lo último que cargaste puede no estar en la nube; revisalo cuando se resuelva.`);
+  toast(msg, 'err'); scheduleRender();
+}
+function writeOk() {
+  if (!state.writeError) return;
+  state.writeError = null; showGlobalError(''); scheduleRender();
+  toast('Se volvió a guardar bien.', 'ok');
+}
 function showGlobalError(msg) {
   const el = $('#global-error');
   el.textContent = msg; el.hidden = !msg;
@@ -808,7 +835,7 @@ const state = {
   user: null, refuels: [], expenses: [], settings: {},
   loaded: { refuels: false, expenses: false, settings: false },
   fresh: { refuels: false, expenses: false, settings: false },   // lo último que llegó es del servidor, no de la caché
-  online: navigator.onLine, pending: false,
+  online: navigator.onLine, pending: false, pendingBy: {}, writeError: null,
   ui: { win: 12, fuel: 'GNC', cat: 'ALL', fuelLimit: 15, gxLimit: 20, expanded: new Set(), editRefuel: null, lleno: true, flOrder: [], flPre: null, flFuel: 'GNC', flArmed: null, tab: 'resumen', grpOpen: new Map() }
 };
 let store = null;       // almacén activo (memoria o Firestore)
@@ -887,15 +914,15 @@ function createFirestoreStore(uid) {
   const { db, fsM } = fb;
   const col = n => fsM.collection(db, 'users', uid, n);
   const settingsRef = fsM.doc(db, 'users', uid, 'settings', 'main');
-  const fire = p => p.catch(e => { toast(friendlyError(e), 'err'); showGlobalError(friendlyError(e)); });
+  const fire = p => p.then(writeOk, writeFailed);
   return {
     subscribe(n, cb, onErr) {
       const meta = { includeMetadataChanges: true };
       if (n === 'settings') {
-        return fsM.onSnapshot(settingsRef, meta, s => { state.pending = s.metadata.hasPendingWrites; cb(s.exists() ? s.data() : {}, s.metadata.fromCache); }, onErr);
+        return fsM.onSnapshot(settingsRef, meta, s => { setPending(n, s.metadata.hasPendingWrites); cb(s.exists() ? s.data() : {}, s.metadata.fromCache); }, onErr);
       }
       return fsM.onSnapshot(col(n), meta, s => {
-        state.pending = s.metadata.hasPendingWrites;
+        setPending(n, s.metadata.hasPendingWrites);
         cb(s.docs.map(d => ({ ...d.data(), id: d.id })), s.metadata.fromCache);
       }, onErr);
     },
@@ -926,6 +953,37 @@ function createFirestoreStore(uid) {
   };
 }
 
+/* ---- T5.1: borrar con "Deshacer". El registro desaparece al instante, pero recién se borra (y se avisa a Finanzas)
+   a los 5 s. Si cerrás la app antes, se borra al salir (pagehide); si no llega a salir, el registro vuelve. ---- */
+const DESHACER_MS = 5000;
+const borrando = new Map();   // id → { n, commit }
+const sinBorrando = (n, data) => borrando.size ? data.filter(d => !(borrando.has(d.id) && borrando.get(d.id).n === n)) : data;
+function borrarConDeshacer(n, docs, msg, alConfirmar) {
+  let hecho = false;
+  const ids = docs.map(d => d.id);
+  const commit = async () => {
+    if (hecho) return; hecho = true; clearTimeout(timer); t.remove();
+    try { docs.length > 1 ? await store.removeMany(n, ids) : await store.remove(n, ids[0]); alConfirmar(); }
+    finally { ids.forEach(id => borrando.delete(id)); }
+  };
+  const undo = () => {
+    if (hecho) return; hecho = true; clearTimeout(timer); t.remove();
+    ids.forEach(id => borrando.delete(id));
+    state[n] = [...state[n].filter(d => !ids.includes(d.id)), ...docs]; scheduleRender();
+    toast('Listo, no se borró.', 'ok');
+  };
+  ids.forEach(id => borrando.set(id, { n, commit }));
+  state[n] = state[n].filter(d => !ids.includes(d.id)); scheduleRender();
+  const t = document.createElement('div');
+  t.className = 'toast undo'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span>${esc(msg)}</span><button class="btn btn-ghost btn-sm" type="button">Deshacer</button>`;
+  t.querySelector('button').addEventListener('click', undo);
+  $('#toasts').appendChild(t);
+  const timer = setTimeout(commit, DESHACER_MS);
+  return { commit, undo };
+}
+window.addEventListener('pagehide', () => { for (const { commit } of new Set([...borrando.values()])) commit(); });
+
 function startSession() {
   stopSession();
   state.loaded = { refuels: false, expenses: false, settings: false }; state.fresh = { refuels: false, expenses: false, settings: false };
@@ -934,7 +992,7 @@ function startSession() {
   ['refuels', 'expenses', 'settings'].forEach(n => {
     unsubs.push(store.subscribe(n, (data, fromCache) => {
       const llego = !state.fresh[n] && !fromCache;
-      state[n] = data; state.loaded[n] = true; state.fresh[n] = !fromCache; scheduleRender();
+      state[n] = n === 'settings' ? data : sinBorrando(n, data); state.loaded[n] = true; state.fresh[n] = !fromCache; scheduleRender();
       if (n === 'settings' && !fromCache) {   // una caché vieja no debe pisar lo que otro dispositivo ya migró
         const patch = migrateSettings(data);
         if (Object.keys(patch).length) store.saveSettings(patch);
@@ -1164,6 +1222,26 @@ function computeSegments(list) {
 
 // Calcula todas las métricas derivadas a partir del estado.
 // `win` = ventana en meses (0 = todo el historial). Costo por km, rendimiento, mix y desglose usan solo lo de la ventana;
+/* ---- T5.3: km estimados. Con el ritmo de los últimos 90 días (al menos dos registros separados por 14 días o más) se
+   proyecta el odómetro cuando el último registro tiene más de 7 días. Sin ritmo no se inventa: se pide actualizar. ---- */
+const KM_EST = { ventana: 90, minDias: 14, viejo: 7 };
+const kmManualDe = s => { const m = (s || {}).kmManual; return m && Number.isFinite(m.km) && m.km > 0 && isValidDate(m.fecha) ? m : null; };
+function kmEstimado(registros, hoy = todayISO()) {
+  const pts = registros.filter(r => Number.isFinite(r.odometro) && r.odometro > 0 && isValidDate(r.fecha) && datePart(r.fecha) <= hoy)
+    .map(r => ({ km: r.odometro, f: datePart(r.fecha) })).sort((a, b) => a.f.localeCompare(b.f) || a.km - b.km);
+  if (!pts.length) return null;
+  const ult = pts.reduce((m, p) => p.km > m.km || (p.km === m.km && p.f > m.f) ? p : m);
+  const dias = dayDiff(ult.f, hoy);
+  if (dias <= KM_EST.viejo) return null;
+  const desde = new Date(Date.parse(hoy) - KM_EST.ventana * 86400000).toISOString().slice(0, 10);
+  const win = pts.filter(p => p.f >= desde);
+  if (win.length < 2) return null;
+  const a = win[0], b = win.reduce((m, p) => p.km > m.km ? p : m), span = dayDiff(a.f, b.f);
+  if (span < KM_EST.minDias || b.km <= a.km) return null;
+  const porDia = (b.km - a.km) / span;
+  return { km: Math.round(ult.km + porDia * dias), base: ult.km, desde: ult.f, porDia, dias };
+}
+
 // kmNow/kmMin (alertas) y las series de los gráficos siguen siendo globales.
 function derive(win = state.ui.win) {
   const cut = win > 0 ? addMonths(todayISO(), -win) : null;
@@ -1171,8 +1249,10 @@ function derive(win = state.ui.win) {
   const rfAll = [...state.refuels].filter(r => Number.isFinite(r.odometro)).sort(byOdo);
   const rf = rfAll.filter(inWin);
   const exAll = state.expenses, ex = exAll.filter(inWin);
-  const odosAll = [...rfAll.map(r => r.odometro), ...exAll.map(e => e.odometro)].filter(n => Number.isFinite(n) && n > 0);
+  const manual = kmManualDe(state.settings);
+  const odosAll = [...rfAll.map(r => r.odometro), ...exAll.map(e => e.odometro), ...(manual ? [manual.km] : [])].filter(n => Number.isFinite(n) && n > 0);
   const kmNow = odosAll.length ? Math.max(...odosAll) : null;
+  const est = kmEstimado([...rfAll, ...exAll, ...(manual ? [{ odometro: manual.km, fecha: manual.fecha }] : [])]);
   const kmMin = odosAll.length ? Math.min(...odosAll) : null;
   // Km de partida de la ventana: el último odómetro anterior a ella (los km hasta el primer registro de la ventana
   // también se gastaron dentro de ella); si no hay registros anteriores, el menor odómetro.
@@ -1231,13 +1311,13 @@ function derive(win = state.ui.win) {
   state.refuels.forEach(r => { const i = mIdx.get(String(r.fecha).slice(0, 7)); if (i !== undefined) months[i].fuel += r.costoTotal || 0; });
   exAll.forEach(e => { const i = mIdx.get(String(e.fecha).slice(0, 7)); if (i !== undefined) months[i].other += e.monto || 0; });
 
-  return { win, parts, ipcMes, realTotal, cpkReal, nFuel: refW.length, nExp: ex.length, kmNow, kmMin, span, segs, segById, eff, mix, fuelTotal, otherTotal, cpk, catTotals, months };
+  return { win, parts, ipcMes, realTotal, cpkReal, nFuel: refW.length, nExp: ex.length, kmNow, kmEst: est, kmAlert: est ? est.km : kmNow, kmMin, span, segs, segById, eff, mix, fuelTotal, otherTotal, cpk, catTotals, months };
 }
 
 // Km de referencia para los contadores: el odómetro registrado; si todavía no hay cargas ni gastos con odómetro,
 // el mayor km base cargado (así un ítem configurado en el onboarding no queda "sin configurar").
 function kmRef(D, s = state.settings || {}) {
-  if (D && Number.isFinite(D.kmNow)) return D.kmNow;   // un km base mal tipeado no arrastra a todo el catálogo
+  if (D && Number.isFinite(D.kmAlert)) return D.kmAlert;   // T5.3: el estimado si no hay registros recientes. Un km base mal tipeado no arrastra a todo el catálogo
   const all = SERVICE_ITEMS.map(a => s[a.key]).filter(n => Number.isFinite(n) && n > 0);
   return all.length ? Math.max(...all) : null;
 }
@@ -1300,7 +1380,7 @@ function groupExpenses(items) {
 
 /* ====================== 6. IMPORTADOR Y RESPALDO ========================= */
 // Parser CSV propio: comillas, comas internas, comillas escapadas ("") y saltos de línea dentro de campos.
-function parseCSV(text) {
+function parseCSV(text, sep = ',') {
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -1308,7 +1388,7 @@ function parseCSV(text) {
     if (q) {
       if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
     } else if (c === '"') q = true;
-    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === sep) { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; rows.push(row); row = []; }
     else cur += c;
   }
@@ -1435,13 +1515,52 @@ function expenseDeRespaldo(r) {
       ...(typeof r.vencimientoId === 'string' && (alertById(r.vencimientoId) || r.vencimientoId === 'seguro') ? { vencimientoId: r.vencimientoId } : {}),
       ...(noReiniciaDe(r).length ? { noReinicia: noReiniciaDe(r) } : {}), ...recFieldsOf(r), ...payFieldsOf(r) };
 }
+// T4.5: ajustes de un respaldo, copiados con lista blanca y tipos validados. Lo que no encaja se ignora y se informa.
+function settingsDeRespaldo(raw) {
+  const out = {}, ignorados = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { limpio: null, ignorados };
+  const txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+  const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  const fecha = v => typeof v === 'string' && isValidDate(v) && v.length <= 30;
+  const mapa = (v, fn, claves = null, max = 100) => {   // objeto { clave: valor } con claves conocidas (o cortas) y valores válidos
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const o = {};
+    for (const [k, x] of Object.entries(v).slice(0, max)) { if ((claves ? claves.has(k) : k.length <= 40) && fn(x, k)) o[k] = x; else ignorados.push(`${k}`); }
+    return o;
+  };
+  const itemIds = new Set([...SERVICE_ITEMS.map(a => a.id), ...DATE_ALERTS.map(a => a.key), ...Object.keys(REC_TIPOS), 'seguro']);
+  const kmKeys = new Set(SERVICE_ITEMS.map(a => a.key).concat('ultimoNeumaticosKm')), fKeys = new Set(SERVICE_ITEMS.map(a => a.fkey).concat('ultimoNeumaticosFecha'));
+  const recOk = r => r && typeof r === 'object' && REC_TIPOS[r.tipo] && ['mensual', 'manual'].includes(r.modo ?? REC_TIPOS[r.tipo].modo);
+  const recLimpio = (r, t) => ({ ...recDefaults(t), nombre: txt(r.nombre, 60) || REC_TIPOS[t].nombre, modo: r.modo === 'manual' ? 'manual' : r.modo === 'mensual' ? 'mensual' : REC_TIPOS[t].modo,
+    diaVencimiento: intIn(r.diaVencimiento, 1, 31, null), desde: isYM(r.desde) ? r.desde : null, proximo: fecha(r.proximo) ? datePart(r.proximo) : null,
+    mesesSugeridos: intIn(r.mesesSugeridos, 1, 24, 2), montoEstimado: num(r.montoEstimado, 0, 1e10) ? r.montoEstimado : null, aseguradora: txt(r.aseguradora, 60),
+    poliza: txt(r.poliza, 40), inicioPoliza: isYM(r.inicioPoliza) ? r.inicioPoliza : null, activo: r.activo !== false });
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === 'vehiculo' && v && typeof v === 'object') out.vehiculo = { nombre: txt(v.nombre, 60), modelo: txt(v.modelo, 60), anio: intIn(v.anio, 1900, 2100, null), tanque: num(v.tanque, 0, 500) ? v.tanque : null };
+    else if (k === 'vencimientos') { const m = mapa(v, x => fecha(x), itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'noAplica') { const m = mapa(v, x => typeof x === 'boolean', itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'pendientes') { const m = mapa(v, x => x === false || fecha(x), itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'revisiones') { const m = mapa(v, x => Array.isArray(x) && x.length <= 10 && x.every(r => r && fecha(r.fecha) && (r.km === null || r.km === undefined || num(r.km, 0, 2e6))), itemIds); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'migraciones') { const m = mapa(v, x => typeof x === 'boolean', null, 20); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'recurrentes') { const m = mapa(v, (x, t) => recOk({ ...x, tipo: t }), new Set(Object.keys(REC_TIPOS))); if (m) out[k] = Object.fromEntries(Object.entries(m).map(([t, x]) => [t, recLimpio(x, t)])); else ignorados.push(k); }
+    else if (k === 'cuentas' && Array.isArray(v) && v.length <= 40 && v.every(c => typeof c === 'string' && c.length <= 60)) out[k] = v;
+    else if (k === 'ipc') { const m = mapa(v, (x, ym) => isYM(ym) && num(x, -100, 100), null, 400); if (m) out[k] = m; else ignorados.push(k); }
+    else if (k === 'ipcFecha' && fecha(v)) out[k] = v;
+    else if (k === 'kmManual' && v && num(v.km, 0, 3e6) && fecha(v.fecha)) out[k] = { km: v.km, fecha: datePart(v.fecha) };
+    else if (kmKeys.has(k) && num(v, 0, 2e6)) out[k] = v;
+    else if (fKeys.has(k) && fecha(v)) out[k] = v;
+    else ignorados.push(k);
+  }
+  return { limpio: out, ignorados: [...new Set(ignorados)] };
+}
 function buildJsonPlan(text) {
   let j;
   try { j = JSON.parse(text); } catch (e) { throw new Error('El archivo no es un JSON válido.'); }
   if (!j || j.app !== 'garage-radar' || j.version !== 1 || !Array.isArray(j.refuels) || !Array.isArray(j.expenses)) {
     throw new Error('No es un respaldo de Garage Radar (versión 1).');
   }
-  const plan = { source: 'Respaldo JSON', restaura: true, refuels: [], expenses: [], settings: j.settings && typeof j.settings === 'object' ? j.settings : null, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
+  const ajustes = settingsDeRespaldo(j.settings);
+  const plan = { source: 'Respaldo JSON', restaura: true, refuels: [], expenses: [], settings: ajustes.limpio, settingsIgnorados: ajustes.ignorados, rejected: [], read: { Refuelling: j.refuels.length, Expense: j.expenses.length, Service: 0 } };
   j.refuels.forEach((r, i) => {
     const d = refuelDeRespaldo(r);
     const err = checkRefuel(d); err ? plan.rejected.push({ section: 'Refuelling', fila: i + 1, motivo: err }) : plan.refuels.push(d);
@@ -1451,6 +1570,144 @@ function buildJsonPlan(text) {
     const err = checkExpense(d); err ? plan.rejected.push({ section: 'Expense', fila: i + 1, motivo: err }) : plan.expenses.push(d);
   });
   return finishPlan(plan);
+}
+
+/* ---- Importador de Wallet (BudgetBakers): pagos de seguro y patente. ADR: tasks/adr-dedup.md ---- */
+const csvHeaderLine = text => (text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text).split(/\r?\n/, 1)[0] || '';
+// Separador del encabezado: el que más aparece entre ; , y tab.
+const csvSep = line => [';', ',', '\t'].map(c => [c, line.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+const isWalletCSV = text => { const h = parseCSV(csvHeaderLine(text), csvSep(csvHeaderLine(text)))[0] || []; const n = new Set(h.map(norm)); return ['category', 'amount', 'type', 'date'].every(k => n.has(k)); };
+// Categoría de Wallet → recurrente, por nombre exacto: el export completo trae "Seguros" e "Impuestos" que no son del auto.
+// `dudosa`: puede ser el seguro mal categorizado; entra solo si se tilda.
+const WALLET_CATS = { seguro: 'seguro', 'seguro del vehiculo': 'seguro', 'seguro de vehiculo': 'seguro', 'seguro automotor': 'seguro', 'vehicle insurance': 'seguro',
+  patente: 'patente', 'impuesto automotor': 'patente', 'impuestos del vehiculo': 'patente' };
+function walletRec(category) {
+  const c = norm(category);
+  if (WALLET_CATS[c]) return { rec: WALLET_CATS[c] };
+  if (c === 'mensuales') return { rec: 'seguro', dudosa: true };
+  return null;
+}
+// UTC de Wallet → hora de Argentina (UTC−3 fijo): 2025-07-01T00:13Z → 2025-06-30T21:13:00.
+function walletLocal(s) {
+  s = String(s || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isValidDate(s) ? `${s}T12:00:00` : null;   // solo fecha: ya es el día local
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) s = s.replace(' ', 'T') + 'Z';   // sin zona: Wallet exporta en UTC
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : new Date(t - 3 * 3600000).toISOString().slice(0, 19);
+}
+const WALLET_MATCH = { dias: 5, pct: 0.01 };
+// ¿El gasto existente es de ese recurrente? Por vínculo o, sin vínculo, por el tipo ("Seguro Automotor" de Drivvo).
+// `amplio` (solo para cruzar con Wallet, donde además se exige fecha y monto): "Impuestos" de Drivvo también cuenta como patente.
+const DEDUP_RE = { seguro: /seguro/, patente: /patente|impuesto/ };
+const esDelRec = (e, rec, amplio = false) => recIdOf(e) ? recIdOf(e) === rec : (amplio ? DEDUP_RE[rec] : REC_TIPOS[rec].re).test(norm(e.tipo));
+// Períodos ya cubiertos por una cuota de cada recurrente (los pagos de 15ff551 no cubren: ADR recurrentes §3).
+function cuotasCubiertas(expenses) {
+  const cov = {};
+  for (const t of Object.keys(REC_TIPOS)) cov[t] = new Set(recPayments({ id: t }, expenses).filter(p => p.clase === 'cuota' && !p.legacy).flatMap(coveredBy));
+  return cov;
+}
+
+// Período y clase de pagos nuevos o por vincular (ADR dedup §5). Recorre en orden de fecha:
+// - período libre → cuota de ese mes;
+// - período ya cubierto (seguro mensual): si el monto es al menos la mitad de esa cuota y el mes siguiente queda sin pago
+//   (ni en la app ni con otro pago parecido más adelante en la lista), es la cuota del mes siguiente pagada antes (p. ej. el 30/06 a la noche);
+// - si no, ajuste (diferencia de póliza, recargo, dos pagos el mismo día).
+function asignarPeriodos(items, expenses = state.expenses) {
+  const cov = cuotasCubiertas(expenses), monto = {};
+  for (const t of Object.keys(REC_TIPOS)) { monto[t] = new Map(); recPayments({ id: t }, expenses).filter(p => p.clase === 'cuota' && !p.legacy).forEach(p => coveredBy(p).forEach(ym => monto[t].set(ym, p.monto / p.cubre))); }
+  const orden = [...items].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.id).localeCompare(String(b.id)));
+  orden.forEach((it, i) => {
+    const t = it.rec, p = it.periodo;
+    if (!cov[t].has(p)) { it.clase = 'cuota'; cov[t].add(p); monto[t].set(p, it.monto); return; }
+    const sig = ymAdd(p, 1), libre = !cov[t].has(sig) && !orden.slice(i + 1).some(o => o.rec === t && o.periodo === sig && o.monto >= 0.5 * it.monto);   // un pago chico más adelante no es la cuota
+    if (REC_TIPOS[t].modo === 'mensual' && libre && it.monto >= 0.5 * (monto[t].get(p) || 0)) { it.periodo = sig; it.clase = 'cuota'; cov[t].add(sig); monto[t].set(sig, it.monto); return; }
+    it.clase = 'ajuste';
+  });
+  return items;
+}
+
+// Plan desde el CSV de Wallet. `incluir`: IDs de filas dudosas que Bryan tildó.
+function buildWalletPlan(text, incluir = new Set()) {
+  const sep = csvSep(csvHeaderLine(text));
+  const rows = parseCSV(text, sep).filter(r => !r.every(c => c.trim() === ''));
+  const header = (rows.shift() || []).map(h => norm(h));
+  const col = r => Object.fromEntries(header.map((h, i) => [h, String(r[i] ?? '').trim()]));
+  const plan = { source: 'Wallet (CSV)', wallet: true, text, incluir, refuels: [], expenses: [], links: [], settings: null, rejected: [], ignoradas: {}, filas: [],
+    read: { Refuelling: 0, Expense: 0, Service: 0 } };
+  const seen = new Map(), occ = k => { const n = (seen.get(k) || 0) + 1; seen.set(k, n); return n; };
+
+  const cands = [];   // filas de seguro/patente válidas, antes de cruzar con lo que hay
+  rows.forEach((r0, i) => {
+    const r = col(r0);
+    if (!/^(gasto|gastos|expense|expenses)$/.test(norm(r.type)) || norm(r.transfer) === 'true') return;   // ingresos y transferencias: no son del auto
+    plan.read.Expense++;
+    const m = walletRec(r.category);
+    if (!m) { const k = r.category || '(sin categoría)'; plan.ignoradas[k] = (plan.ignoradas[k] || 0) + 1; return; }
+    const reject = motivo => plan.rejected.push({ section: 'Wallet', fila: i + 2, motivo });
+    if (r.currency && r.currency.toUpperCase() !== 'ARS') return reject('moneda distinta de ARS');
+    const monto = Math.abs(csvNum(r.amount));
+    if (!Number.isFinite(monto)) return reject('monto inválido');
+    if (monto === 0) return reject('monto 0');
+    const fecha = walletLocal(r.date);
+    if (!fecha) return reject('fecha inválida');
+    const k = [r.date, r.amount, r.category].join('|');
+    const id = 'wl_' + hash53(k + '|' + occ(k));
+    cands.push({ id, fila: i + 2, rec: m.rec, dudosa: !!m.dudosa, fecha, periodo: fecha.slice(0, 7), monto, local: (r.payee || '').slice(0, 80), category: r.category });
+  });
+
+  // Cruce uno a uno con los gastos existentes (ADR §5): pares por cercanía de fecha y monto, del más cercano al más lejano.
+  const ids = new Set(state.expenses.map(e => e.id));
+  const activas = cands.filter(c => !ids.has(c.id) && (!c.dudosa || incluir.has(c.id)));
+  const pares = [];
+  for (const c of activas) for (const e of state.expenses) {
+    if (!isValidDate(e.fecha) || !esDelRec(e, c.rec, true) || String(e.id).startsWith('wl_')) continue;
+    const dias = Math.abs(dayDiff(c.fecha, e.fecha)), dif = Math.abs(c.monto - Number(e.monto));
+    if (dias <= WALLET_MATCH.dias && dif <= c.monto * WALLET_MATCH.pct) pares.push({ c, e, dias, dif });
+  }
+  pares.sort((a, b) => a.dias - b.dias || a.dif - b.dif || String(a.e.fecha).localeCompare(String(b.e.fecha)) || String(a.e.id).localeCompare(String(b.e.id)));
+  const par = new Map(), usados = new Set();
+  for (const p of pares) if (!par.has(p.c.id) && !usados.has(p.e.id)) { par.set(p.c.id, p.e); usados.add(p.e.id); }
+
+  // Acción por fila; período y clase de las que se escriben (asignarPeriodos).
+  for (const c of [...cands].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id))) {
+    const fila = { ...c, accion: null, incluida: !c.dudosa || incluir.has(c.id) };
+    plan.filas.push(fila);
+    if (ids.has(c.id)) { fila.accion = 'esta'; continue; }
+    if (!fila.incluida) { fila.accion = 'dudosa'; continue; }
+    const e = par.get(c.id);
+    if (e && recIdOf(e)) { fila.accion = 'esta'; fila.con = e.id; continue; }   // ya vinculado (reimportar después de vincular)
+    fila.accion = e ? 'vincula' : 'nueva'; fila.con = e ? e.id : null;
+  }
+  const escribir = plan.filas.filter(f => f.accion === 'vincula' || f.accion === 'nueva');
+  asignarPeriodos(escribir);
+  for (const fila of escribir) {
+    const c = fila, e = fila.con ? state.expenses.find(x => x.id === fila.con) : null;
+    const rec = { recurrenteId: c.rec, periodo: c.periodo, cubre: 1, clase: c.clase };
+    if (e) { plan.links.push({ ...e, ...rec }); continue; }
+    plan.expenses.push({ id: c.id, fecha: c.fecha, odometro: null, categoria: 'TRAMITES', tipo: REC_TIPOS[c.rec].nombre, descripcion: '', monto: c.monto, local: c.local,
+      grupoId: null, origen: 'wallet', ...rec });
+  }
+  plan.faltanRecs = [...new Set(plan.filas.filter(f => f.incluida).map(f => f.rec))].filter(t => !(state.settings?.recurrentes || {})[t]);
+  finishPlan(plan);
+  plan.dupes = plan.filas.filter(f => f.accion === 'esta').length;   // IDs ya importados + pagos ya vinculados
+  return plan;
+}
+
+// T3.3: gastos anteriores sin vínculo cuyo tipo es de un recurrente ("Seguro Automotor" de Drivvo). Período = mes de su
+// fecha; la segunda cuota de un período entra como ajuste (ADR dedup §5 y §8). No cambia monto ni fecha. Idempotente.
+function buildVinculos(expenses = state.expenses) {
+  const libres = expenses.filter(e => !recIdOf(e) && isValidDate(e.fecha)).map(e => ({ e, id: e.id, fecha: e.fecha, monto: Number(e.monto) || 0, periodo: datePart(e.fecha).slice(0, 7),
+    rec: Object.keys(REC_TIPOS).find(t => esDelRec(e, t)) })).filter(x => x.rec);
+  return asignarPeriodos(libres, expenses).map(x => ({ ...x.e, recurrenteId: x.rec, periodo: x.periodo, cubre: 1, clase: x.clase }));
+}
+async function vincularAnteriores() {
+  const docs = buildVinculos(); if (!docs.length) return;
+  const n = t => docs.filter(d => d.recurrenteId === t).length;
+  const det = Object.keys(REC_TIPOS).filter(n).map(t => `${nf(n(t))} de ${REC_TIPOS[t].nombre.toLowerCase()}`).join(' y ');
+  if (!await confirmDialog({ title: 'Vincular pagos anteriores', confirmText: 'Vincular', danger: false,
+    message: `Se vinculan ${det} al historial del pago recurrente, con el mes de su fecha como período. Montos y fechas no cambian.` })) return;
+  if (!DEMO && !navigator.onLine) return toast('Sin conexión: conectate para vincular.', 'err');
+  try { await store.writeMany('expenses', docs); toast(`Pagos vinculados: ${nf(docs.length)}.`, 'ok'); } catch (e) { toast(friendlyError(e), 'err'); }
 }
 
 // Cuenta y cuotas del respaldo, validadas. Un registro viejo sin esos campos queda sin ellos.
@@ -1531,18 +1788,18 @@ function serviceCounters(expenses, cur) {
 async function executePlan(plan) {
   if (!DEMO && !navigator.onLine) throw new Error('Sin conexión: conectate para importar datos.');
   await store.writeMany('refuels', [...plan.newRefuels, ...plan.pisaRefuels]);
-  await store.writeMany('expenses', [...plan.newExpenses, ...plan.pisaExpenses]);
+  await store.writeMany('expenses', [...plan.newExpenses, ...plan.pisaExpenses, ...(plan.links || [])]);   // links: gastos existentes con el vínculo al recurrente
   let patch = {};
   if (plan.settings) {
     const cur = state.settings || {};
     if (plan.source.startsWith('Drivvo')) {   // solo completa el vehículo si estaba vacío
       if (!cur.vehiculo || !cur.vehiculo.nombre) patch.vehiculo = plan.settings.vehiculo;
-    } else Object.assign(patch, plan.settings);
+    } else Object.assign(patch, settingsDeRespaldo(plan.settings).limpio);   // T4.5: nunca el objeto crudo del archivo
   }
   patch = deepMerge(patch, migrateSettings({ ...state.settings, ...patch }));   // merge profundo: no pisa `recurrentes` ni `migraciones` del respaldo   // antes de serviceCounters: si no, un gasto viejo bloquearía la migración
   Object.assign(patch, serviceCounters([...state.expenses.filter(e => !plan.pisaExpenses.some(d => d.id === e.id)), ...plan.newExpenses, ...plan.pisaExpenses], { ...state.settings, ...patch }));
   if (Object.keys(patch).length) await store.saveSettings(patch);
-  return { inserted: plan.newRefuels.length + plan.newExpenses.length, pisados: plan.pisados, dupes: plan.dupes, rejected: plan.rejected.length };
+  return { inserted: plan.newRefuels.length + plan.newExpenses.length, pisados: plan.pisados, vinculados: (plan.links || []).length, dupes: plan.dupes, rejected: plan.rejected.length };
 }
 
 function download(filename, text, type = 'application/json') {
@@ -1556,16 +1813,18 @@ const faltaCargar = (estricto = false) => (!allLoaded() || ['refuels', 'expenses
 function exportBackup() {
   if (faltaCargar()) return;   // si no, baja un respaldo vacío o incompleto
   const payload = { app: 'garage-radar', version: 1, exportedAt: new Date().toISOString(), settings: state.settings, refuels: state.refuels, expenses: state.expenses };
-  download(`autolog-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2));
+  download(`garage-radar-backup-${todayISO()}.json`, JSON.stringify(payload, null, 2));
   toast('Copia de seguridad lista: confirmá la descarga.', 'ok');
 }
 
+const IMPORT_MAX = 15 * 1048576;   // el export completo de Wallet (10.000+ filas) pesa unos 2 MB
 async function handleImportFile(file) {
   if (!file || faltaCargar(true)) return;   // sin los datos, los duplicados se verían como nuevos y pisarían lo editado
+  if (file.size > IMPORT_MAX) return openMessage('Archivo demasiado grande', `El archivo pesa ${nf(file.size / 1048576, 1)} MB y el máximo es ${nf(IMPORT_MAX / 1048576)} MB. Exportá solo el período o la cuenta que necesitás.`);
   try {
     const text = await file.text();
     const isJson = /\.json$/i.test(file.name) || /^\s*[{[]/.test(text);
-    const plan = isJson ? buildJsonPlan(text) : buildDrivvoPlan(text);
+    const plan = isJson ? buildJsonPlan(text) : isWalletCSV(text) ? buildWalletPlan(text) : buildDrivvoPlan(text);
     showPlanPreview(plan);
   } catch (e) { openMessage('No se pudo leer el archivo', e.message); }
 }
@@ -1586,11 +1845,15 @@ function renderAll() {
 function renderHeader(D) {
   const v = (state.settings || {}).vehiculo || {};
   $('#hdr-vehicle').textContent = [v.nombre, v.modelo, v.anio].filter(Boolean).join(' · ') || 'Mi vehículo';
-  $('#hdr-km').innerHTML = D.kmNow !== null ? `${nf(D.kmNow)}<small>km</small>` : '—';
+  $('#hdr-km').innerHTML = D.kmAlert !== null ? `${D.kmEst ? '≈' : ''}${nf(D.kmAlert)}<small>km</small>` : '—';
+  const lbl = $('#hdr-km-label'); lbl.textContent = D.kmEst ? 'Km estimados' : 'Km actuales'; lbl.classList.toggle('est', !!D.kmEst);
+  lbl.parentElement.title = D.kmEst ? `Estimado: último registro ${nf(D.kmEst.base)} km el ${fmtDate(D.kmEst.desde)}, a ${nf(D.kmEst.porDia, 1)} km por día. Tocá para actualizar.` : 'Tocá para actualizar los km';
   const dot = $('#hdr-dot'); let s = 'ok', txt = 'En la nube';
-  if (DEMO) { s = 'demo'; txt = 'Modo demo local · datos en memoria'; }
+  if (state.writeError) { s = 'err'; txt = 'Error al guardar · mirá el aviso de arriba'; }
+  else if (DEMO) { s = 'demo'; txt = 'Modo demo local · datos en memoria'; }
+  else if (!state.online && state.pending) { s = 'off'; txt = 'Sin conexión · hay cambios pendientes de sincronizar'; }
   else if (!state.online) { s = 'off'; txt = 'Sin conexión · mostrando datos en caché'; }
-  else if (state.pending) { s = 'wait'; txt = 'Sincronizando…'; }
+  else if (state.pending) { s = 'wait'; txt = 'Guardando…'; }
   dot.dataset.s = s; $('#hdr-sync').textContent = txt;
 }
 
@@ -1610,7 +1873,7 @@ function alertRowHTML(a) {
       const bits = [];
       if (a.kmPart) bits.push(`a los ${nf(a.kmPart.target)} km`);
       if (a.datePart) bits.push(`${fmtDate(a.datePart.iso)} · ${whenTxt(a.datePart.days)}`);
-      sub = `${a.sub} · próximo ${bits.join(' o ')}`;
+      sub = `${esc(a.sub)} · próximo ${bits.join(' o ')}`;
       big = a.main.by === 'km' ? `${nf(a.main.rem)}<small>km</small>` : `${nf(a.main.days)}<small>días</small>`;
     }
   }
@@ -1958,6 +2221,27 @@ function openMessage(title, msg) {
   const el = openModal({ title, body: `<p style="margin:0">${esc(msg)}</p><div class="sheet-foot"><button class="btn btn-primary" type="button" data-modal-close>Entendido</button></div>` });
   return el;
 }
+// T5.3: un campo, un toque. Se guarda como lectura de odómetro con la fecha de hoy (settings.kmManual).
+function openKmModal() {
+  if (!state.user) return;
+  const D = derive(), min = D.kmNow || 0;
+  const el = openModal({ title: 'Actualizar km', focus: '#km-val', body: `<form id="km-form" class="stack" novalidate>
+    ${D.kmEst ? `<p class="help" style="margin:0">Estimado hoy: <b class="num">${nf(D.kmEst.km)} km</b> (último registro ${nf(D.kmEst.base)} km el ${fmtDate(D.kmEst.desde)}).</p>` : ''}
+    <div class="field"><label for="km-val">Km que marca el tablero hoy</label><input id="km-val" class="big num" inputmode="numeric" autocomplete="off" placeholder="${D.kmAlert ? nf(D.kmAlert) : '0'}"></div>
+    <p class="form-error" id="km-err" role="alert" hidden></p>
+    <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button></div></form>` });
+  $('#km-form', el).addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const km = parseKm($('#km-val', el).value), err = $('#km-err', el);
+    const bad = m => { err.textContent = m; err.hidden = false; };
+    if (!(km > 0)) return bad('Ingresá los km del tablero.');
+    if (km < min) return bad(`Es menos que el último registro (${nf(min)} km).`);
+    if (km - min > 100000) return bad('Son más de 100.000 km sobre el último registro: revisá el número.');
+    await store.saveSettings({ kmManual: { km, fecha: todayISO() } });
+    closeModal(true); toast(`Km actualizados: ${nf(km)}.`, 'ok');
+  });
+}
+
 function confirmDialog({ title, message, confirmText = 'Eliminar', danger = true }) {
   return new Promise(resolve => {
     let done = false;
@@ -2647,7 +2931,12 @@ function renderRecurrentes() {
       <div style="min-width:0"><div class="item-title">${esc(r.nombre)} ${est}</div><div class="item-sub">${esc(modo)}${r.aseguradora ? ` · ${esc(r.aseguradora)}` : ''}</div></div>
       <div class="rec-acts"><button class="btn btn-ghost btn-sm" type="button" data-action="rec-history" data-id="${esc(r.id)}">${icon('chart', 16)}Historial</button>
         <button class="btn btn-ghost btn-sm" type="button" data-action="rec-edit" data-tipo="${esc(r.id)}">${icon('edit', 16)}Editar</button></div></div>`;
-  }).join('') + recCTA();
+  }).join('') + recCTA() + vincularCTA(recs);
+}
+// Botón de T3.3: solo si hay recurrentes y gastos anteriores sin vincular.
+function vincularCTA(recs) {
+  const n = recs.length ? buildVinculos().length : 0;
+  return n ? `<button class="btn btn-ghost btn-block" type="button" data-action="rec-vincular" id="rec-vincular">${icon('chart', 16)}Vincular pagos anteriores (${nf(n)})</button>` : '';
 }
 
 /* ---- Historial de un recurrente (T2.5): pagos por período, variación y evolución del monto ---- */
@@ -2688,7 +2977,35 @@ function openRecHistory(id) {
 }
 
 /* ---- Vista previa de importación ---- */
+const WL_ACCION = { nueva: 'Nueva', vincula: 'Vincula', esta: 'Ya está', dudosa: 'Dudosa' };
+// Sección Wallet de la vista previa: resumen por acción y una fila por pago (las dudosas, con casilla).
+function walletPreviewHTML(plan) {
+  const n = a => plan.filas.filter(f => f.accion === a).length;
+  const ign = Object.entries(plan.ignoradas).sort((a, b) => b[1] - a[1]);
+  const porRec = t => plan.filas.filter(f => f.rec === t && !f.dudosa).length;
+  return `<p style="margin:0" class="num" id="wl-resumen">Seguro: <b>${nf(porRec('seguro'))}</b> · Patente: <b>${nf(porRec('patente'))}</b> · Dudosas: <b>${nf(plan.filas.filter(f => f.dudosa).length)}</b></p>
+    <table class="tbl"><tbody>
+      <tr><td>Nuevas</td><td class="r num" id="wl-n-nueva">${nf(n('nueva'))}</td></tr>
+      <tr><td>Vinculadas a un gasto que ya tenías (no se duplican)</td><td class="r num" id="wl-n-vincula">${nf(n('vincula'))}</td></tr>
+      <tr><td>Ya estaban</td><td class="r num" id="wl-n-esta">${nf(n('esta'))}</td></tr>
+      <tr><td>Ignoradas (otras categorías)</td><td class="r num" id="wl-n-ign">${nf(ign.reduce((a, [, v]) => a + v, 0))}</td></tr>
+      <tr><td>Rechazadas</td><td class="r num">${nf(plan.rejected.length)}</td></tr></tbody></table>
+    ${plan.faltanRecs.length ? `<p class="form-warn" id="wl-falta">Todavía no diste de alta ${plan.faltanRecs.map(t => REC_TIPOS[t].nombre.toLowerCase()).join(' ni ')}: los pagos se guardan igual y aparecen en el historial cuando lo agregues en Ajustes.</p>` : ''}
+    ${plan.filas.some(f => f.dudosa) ? '<p class="help">Las <b>dudosas</b> son de la categoría "Mensuales": pueden ser el seguro mal categorizado. Tildá las que sean del seguro.</p>' : ''}
+    <details class="more-info" ${plan.filas.some(f => f.dudosa) ? 'open' : ''}><summary>Detalle por pago (${nf(plan.filas.length)})</summary>
+      <table class="tbl" id="wl-filas" style="margin-top:8px"><thead><tr><th>Fecha</th><th>Pago</th><th class="r">Monto</th><th>Acción</th></tr></thead><tbody>
+      ${plan.filas.map(f => `<tr data-wl="${esc(f.id)}" data-accion="${f.accion}"><td class="num">${fmtDate(f.fecha)}</td>
+        <td>${f.dudosa ? `<label><input type="checkbox" data-wl-dudosa="${esc(f.id)}" ${f.incluida ? 'checked' : ''}> ` : ''}${esc(REC_TIPOS[f.rec].nombre)}${f.dudosa ? ` <span class="tag warn">${esc(f.category)}</span></label>` : ''}${f.local ? `<div class="item-sub">${esc(f.local)}</div>` : ''}</td>
+        <td class="r num">${money(f.monto)}</td><td>${WL_ACCION[f.accion]}${f.clase === 'ajuste' ? ' <span class="tag">ajuste</span>' : ''}${f.clase === 'cuota' && f.periodo !== f.fecha.slice(0, 7) ? ` <span class="tag">cuota de ${esc(ymLabel(f.periodo))}</span>` : ''}</td></tr>`).join('')}
+      </tbody></table></details>
+    ${ign.length ? `<details class="more-info"><summary>Categorías ignoradas</summary><table class="tbl" style="margin-top:8px"><tbody>${ign.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r num">${nf(v)}</td></tr>`).join('')}</tbody></table></details>` : ''}
+    ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
+    <p class="help">Los pagos de Wallet no se mandan a Finanzas: son historial.</p>`;
+}
+const walletTotal = plan => plan.newExpenses.length + plan.links.length;
+
 function showPlanPreview(plan) {
+  if (plan.wallet) return showWalletPreview(plan);
   const rows = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="r num">${nf(n)}</td></tr>`).join('');
   const newTotal = plan.newRefuels.length + plan.newExpenses.length + plan.pisados;
   const el = openModal({ title: `Importar · ${plan.source}`, wide: true, body: `
@@ -2704,6 +3021,8 @@ function showPlanPreview(plan) {
       <table class="tbl" style="margin-top:8px"><tbody>${rows(plan.byFuel)}${rows(plan.byTipo)}</tbody></table></details>
     ${plan.rejected.length ? `<details class="more-info"><summary>Filas rechazadas (${plan.rejected.length})</summary><div class="rej">${plan.rejected.slice(0, 200).map(r => `${esc(r.section)} · fila ${r.fila}: ${esc(r.motivo)}`).join('<br>')}</div></details>` : ''}
     ${plan.source.startsWith('Respaldo') && plan.settings ? '<p class="help">La configuración (vehículo, vencimientos y odómetros base) del respaldo se aplicará sobre la actual.</p>' : ''}
+    ${plan.settingsIgnorados && plan.settingsIgnorados.length ? `<p class="form-warn" id="imp-ign" role="status">Ajustes del respaldo que no se reconocen o tienen un formato inválido, y no se importan: ${esc(plan.settingsIgnorados.slice(0, 12).join(', '))}${plan.settingsIgnorados.length > 12 ? '…' : ''}.</p>` : ''}
+    ${plan.source.startsWith('Drivvo') && state.expenses.some(e => e.origen === 'wallet') && plan.newExpenses.some(d => Object.values(REC_TIPOS).some(t => t.re.test(norm(d.tipo)))) ? '<p class="form-warn" id="imp-wl-orden" role="status">Ya importaste pagos de Wallet: los de seguro o patente de este archivo pueden quedar repetidos. Lo seguro es importar Drivvo antes que Wallet.</p>' : ''}
     ${plan.pisados ? `<p class="form-warn" id="imp-pisa" role="status">Registros que ya están y son distintos en el respaldo: <b>${nf(plan.pisados)}</b>. Se reemplazan por la versión del respaldo y no se puede deshacer: exportá una copia antes si querés conservar los actuales. Finanzas no se entera de este cambio.</p>` : ''}
     <p id="imp-status" class="help" role="status"></p>
     <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button>
@@ -2714,6 +3033,31 @@ function showPlanPreview(plan) {
       const res = await executePlan(plan);
       closeModal(true);
       openMessage('Importación completa', `Insertados: ${nf(res.inserted)}${res.pisados ? ` · Reemplazados: ${nf(res.pisados)}` : ''} · Omitidos por duplicado: ${nf(res.dupes)} · Rechazados: ${nf(res.rejected)}.`);
+    } catch (e) { btn.disabled = false; $('#imp-status', el).textContent = ''; toast(friendlyError(e), 'err'); }
+  });
+}
+
+function showWalletPreview(plan) {
+  const label = p => `Importar ${nf(walletTotal(p))} ${walletTotal(p) === 1 ? 'pago' : 'pagos'}`;
+  const el = openModal({ title: `Importar · ${plan.source}`, wide: true, body: `<div id="wl-box">${walletPreviewHTML(plan)}</div>
+    <p id="imp-status" class="help" role="status"></p>
+    <div class="sheet-foot"><button class="btn btn-ghost" type="button" data-modal-close>Cancelar</button>
+      <button class="btn btn-primary" type="button" id="imp-go" ${walletTotal(plan) ? '' : 'disabled'}>${label(plan)}</button></div>` });
+  // Tildar o destildar una dudosa rearma el plan (puede cambiar vínculos y clases) y repinta la sección.
+  el.addEventListener('change', ev => {
+    const t = ev.target.closest('[data-wl-dudosa]'); if (!t) return;
+    const incluir = new Set(plan.incluir); t.checked ? incluir.add(t.dataset.wlDudosa) : incluir.delete(t.dataset.wlDudosa);
+    plan = buildWalletPlan(plan.text, incluir);
+    $('#wl-box', el).innerHTML = walletPreviewHTML(plan);
+    $(`[data-wl-dudosa="${CSS.escape(t.dataset.wlDudosa)}"]`, el)?.focus();
+    const go = $('#imp-go', el); go.textContent = label(plan); go.disabled = !walletTotal(plan);
+  });
+  $('#imp-go', el).addEventListener('click', async ev => {
+    const btn = ev.currentTarget; btn.disabled = true; $('#imp-status', el).textContent = 'Importando…';
+    try {
+      const res = await executePlan(plan);
+      closeModal(true);
+      openMessage('Importación completa', `Nuevos: ${nf(res.inserted)} · Vinculados: ${nf(res.vinculados)} · Ya estaban: ${nf(res.dupes)} · Rechazados: ${nf(res.rejected)}.`);
     } catch (e) { btn.disabled = false; $('#imp-status', el).textContent = ''; toast(friendlyError(e), 'err'); }
   });
 }
@@ -2740,11 +3084,9 @@ const actions = {
   'quick-add': () => openQuickAdd(),
   'quick-refuel': () => openRefuelModal(null),
   'quick-expense': () => openExpenseModal(null),
-  'del-refuel': async el => {
+  'del-refuel': el => {
     const r = state.refuels.find(x => x.id === el.dataset.id); if (!r) return;
-    if (await confirmDialog({ title: 'Eliminar carga', message: `Se eliminará la carga del ${fmtDate(r.fecha)} (${nf(r.odometro)} km, ${money(r.costoTotal)}).` })) {
-      await store.remove('refuels', r.id); fzCambio('combustible', r, true); toast('Carga eliminada.');
-    }
+    borrarConDeshacer('refuels', [r], `Carga del ${fmtDate(r.fecha)} eliminada.`, () => fzCambio('combustible', r, true));
   },
   'more-refuels': () => { state.ui.fuelLimit += 20; renderAll(); },
   'set-win': el => { state.ui.win = Number(el.dataset.win); renderAll(); },
@@ -2752,9 +3094,9 @@ const actions = {
   'new-expense': () => openExpenseModal(null),
   'new-visit': () => openVisitModal(),
   'edit-expense': el => { const e = state.expenses.find(x => x.id === el.dataset.id); if (e) openExpenseModal(e); },
-  'del-expense': async el => {
+  'del-expense': el => {
     const e = state.expenses.find(x => x.id === el.dataset.id); if (!e) return;
-    if (await confirmDialog({ title: 'Eliminar gasto', message: `Se eliminará “${e.tipo}” del ${fmtDate(e.fecha)} (${money(e.monto)}).` })) { await store.remove('expenses', e.id); fzCambio('gasto', e, true); toast('Gasto eliminado.'); }
+    borrarConDeshacer('expenses', [e], `“${e.tipo}” eliminado.`, () => fzCambio('gasto', e, true));
   },
   'del-group': async el => {
     const g = groupExpenses(state.expenses).find(x => x.key === el.dataset.key); if (!g) return;
@@ -2764,10 +3106,12 @@ const actions = {
   },
   'toggle-group': el => { const k = el.dataset.key; state.ui.expanded.has(k) ? state.ui.expanded.delete(k) : state.ui.expanded.add(k); renderExpenses(); },
   'more-expenses': () => { state.ui.gxLimit += 20; renderExpenses(); },
+  'update-km': () => openKmModal(),
   'open-settings': () => openSettingsModal(),
   onboarding: () => openOnboarding(),
   'rec-edit': el => openRecurrenteModal(el.dataset.tipo),
   'rec-history': el => openRecHistory(el.dataset.id),
+  'rec-vincular': () => vincularAnteriores(),
   'onboard-one': el => openOnboarding(el.dataset.id),
   'mark-reviewed': el => markReviewed(el.dataset.id),
   'alert-expense': el => openAlertExpense(el.dataset.id),
@@ -2836,7 +3180,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, borrarConDeshacer, kmEstimado, openKmModal, writeFailed, writeOk, setPending, renderHeader, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });

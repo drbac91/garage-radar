@@ -1,8 +1,11 @@
 rules_version = '2';
 
-// Garage Radar · reglas de Firestore.
-// Solo el dueño (UID autorizado) puede leer/escribir sus datos bajo users/{uid}/**.
-// Reemplazá COMPLETAR_UID por tu UID (Firebase Console → Authentication → Users → "User UID"). Las reglas publicadas en la consola son las que cuentan; no subas tu UID real al repo.
+// Garage Radar · reglas de Firestore (T4.4).
+// 1. Solo el dueño (UID autorizado) lee y escribe bajo users/{uid}/**.
+// 2. Cada escritura se valida: tipos, rangos y largo de los campos que la app conoce, y un tope de campos por documento.
+//    Los campos desconocidos no se rechazan (documentos viejos o de versiones anteriores), pero cuentan para el tope.
+// Reemplazá COMPLETAR_UID por tu UID (Firebase Console → Authentication → Users → "User UID"). Las reglas publicadas
+// en la consola son las que cuentan; no subas tu UID real al repo. Guía: tasks/guia-reglas.md.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -12,11 +15,95 @@ service cloud.firestore {
           && request.auth.uid == 'COMPLETAR_UID';
     }
 
-    match /users/{uid}/{document=**} {
-      allow read, write: if esDueno(uid);
+    // ---- Ayudas: un campo opcional (ausente o del tipo/rango indicado) ----
+    function d() { return request.resource.data; }
+    function no(k) { return !(k in d()); }
+    function txt(k, max) { return no(k) || (d()[k] is string && d()[k].size() <= max); }
+    function txtONulo(k, max) { return no(k) || d()[k] == null || (d()[k] is string && d()[k].size() <= max); }
+    function num(k, lo, hi) { return no(k) || (d()[k] is number && d()[k] >= lo && d()[k] <= hi); }
+    function numONulo(k, lo, hi) { return no(k) || d()[k] == null || (d()[k] is number && d()[k] >= lo && d()[k] <= hi); }
+    function ent(k, lo, hi) { return no(k) || (d()[k] is int && d()[k] >= lo && d()[k] <= hi); }
+    function bool(k) { return no(k) || d()[k] is bool; }
+    function fecha(k) { return d()[k] is string && d()[k].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}.{0,20}$'); }
+    function mes(k) { return no(k) || (d()[k] is string && d()[k].matches('^[0-9]{4}-(0[1-9]|1[0-2])$')); }
+    function lista(k, max) { return no(k) || (d()[k] is list && d()[k].size() <= max); }
+
+    // Campos de cuenta (Finanzas), comunes a gastos y cargas.
+    function pago() { return txtONulo('cuenta', 60) && ent('cuotas', 1, 72); }
+
+    function gastoValido() {
+      return d().keys().size() <= 25
+          && fecha('fecha')
+          && d().categoria in ['PREVENTIVO', 'REPARACION', 'TRAMITES', 'OTROS']
+          && d().monto is number && d().monto >= -10000000000 && d().monto <= 10000000000
+          && numONulo('odometro', 0, 3000000)
+          && txt('tipo', 120) && txt('descripcion', 500) && txt('local', 120) && txtONulo('grupoId', 60) && txt('origen', 20)
+          && txt('vencimientoId', 40) && lista('noReinicia', 60)
+          && txt('recurrenteId', 40) && mes('periodo') && ent('cubre', 1, 12)
+          && (no('clase') || d().clase in ['cuota', 'ajuste']) && num('variacionPct', -100000, 100000)
+          && pago();
     }
 
-    // Todo lo demás, denegado.
+    function cargaValida() {
+      return d().keys().size() <= 25
+          && fecha('fecha')
+          && d().combustible in ['NAFTA', 'GNC']
+          && d().odometro is number && d().odometro > 0 && d().odometro <= 3000000
+          && d().volumen is number && d().volumen > 0 && d().volumen <= 10000
+          && d().costoTotal is number && d().costoTotal >= 0 && d().costoTotal <= 10000000000
+          && num('precioUnitario', 0, 1000000000) && bool('lleno')
+          && txtONulo('grado', 40) && txt('estacion', 120) && txt('notas', 500) && txt('origen', 20)
+          && pago();
+    }
+
+    // Un recurrente (adr-recurrentes.md §8).
+    function recValido(r) {
+      return r is map && r.keys().size() <= 20
+          && (!('tipo' in r) || r.tipo in ['seguro', 'patente'])
+          && (!('modo' in r) || r.modo in ['mensual', 'manual'])
+          && (!('diaVencimiento' in r) || r.diaVencimiento == null || (r.diaVencimiento is int && r.diaVencimiento >= 1 && r.diaVencimiento <= 31))
+          && (!('desde' in r) || r.desde == null || (r.desde is string && r.desde.matches('^[0-9]{4}-[0-9]{2}$')))
+          && (!('inicioPoliza' in r) || r.inicioPoliza == null || (r.inicioPoliza is string && r.inicioPoliza.matches('^[0-9]{4}-[0-9]{2}$')))
+          && (!('proximo' in r) || r.proximo == null || (r.proximo is string && r.proximo.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+          && (!('nombre' in r) || (r.nombre is string && r.nombre.size() <= 60))
+          && (!('aseguradora' in r) || (r.aseguradora is string && r.aseguradora.size() <= 60))
+          && (!('poliza' in r) || (r.poliza is string && r.poliza.size() <= 40))
+          && (!('activo' in r) || r.activo is bool);
+    }
+
+    function ajustesValidos() {
+      return d().keys().size() <= 150
+          && (no('vehiculo') || (d().vehiculo is map && d().vehiculo.keys().size() <= 10
+               && (!('nombre' in d().vehiculo) || (d().vehiculo.nombre is string && d().vehiculo.nombre.size() <= 60))
+               && (!('modelo' in d().vehiculo) || (d().vehiculo.modelo is string && d().vehiculo.modelo.size() <= 60))))
+          && (no('recurrentes') || (d().recurrentes is map && d().recurrentes.keys().hasOnly(['seguro', 'patente'])
+               && (!('seguro' in d().recurrentes) || recValido(d().recurrentes.seguro))
+               && (!('patente' in d().recurrentes) || recValido(d().recurrentes.patente))))
+          && (no('vencimientos') || (d().vencimientos is map && d().vencimientos.keys().size() <= 20))
+          && (no('noAplica') || (d().noAplica is map && d().noAplica.keys().size() <= 100))
+          && (no('pendientes') || (d().pendientes is map && d().pendientes.keys().size() <= 100))
+          && (no('revisiones') || (d().revisiones is map && d().revisiones.keys().size() <= 100))
+          && (no('migraciones') || (d().migraciones is map && d().migraciones.keys().size() <= 20))
+          && (no('ipc') || (d().ipc is map && d().ipc.keys().size() <= 400))
+          && lista('cuentas', 40) && txt('ipcFecha', 40);
+    }
+
+    match /users/{uid} {
+      match /expenses/{id} {
+        allow read, delete: if esDueno(uid);
+        allow create, update: if esDueno(uid) && id.size() <= 64 && gastoValido();
+      }
+      match /refuels/{id} {
+        allow read, delete: if esDueno(uid);
+        allow create, update: if esDueno(uid) && id.size() <= 64 && cargaValida();
+      }
+      match /settings/{doc} {
+        allow read: if esDueno(uid);
+        allow write: if esDueno(uid) && doc == 'main' && ajustesValidos();
+      }
+    }
+
+    // Todo lo demás, denegado (también cualquier otra colección bajo users/{uid}).
     match /{document=**} {
       allow read, write: if false;
     }

@@ -47,6 +47,7 @@ async function openDemo(browser, base) {
   const errors = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+  page.on('request', r => { const u = r.url(); if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(u)) errors.push(`request a terceros: ${u}`); });   // T4.2: nada de CDN
   await page.clock.setFixedTime(new Date(TODAY));
   await page.addInitScript(() => { window.gx = k => document.querySelector('#gx-' + k)?.value ?? null; });
   await page.goto(base + '/index.html?demo=1');
@@ -88,18 +89,30 @@ async function main() {
     browser = await chromium.launch();
     console.log('Garage Radar · smoke test');
 
-    await test('fixtures: Wallet con BOM, separador ";" y un pago que coincide con Drivvo (±5 días, ±1 %)', async () => {
+    await test('fixtures: Wallet con BOM, separador ";", encabezado real de 12 columnas y un pago que coincide con Drivvo (±5 días, ±1 %)', async () => {
       assert(walletRaw[0] === 0xEF && walletRaw[1] === 0xBB && walletRaw[2] === 0xBF, 'wallet-mini.csv no empieza con BOM');
       const lines = walletRaw.toString('utf8').replace(/^﻿/, '').trim().split(/\r?\n/).map(l => l.split(';'));
-      eq(lines[0], ['account', 'category', 'currency', 'amount', 'type', 'date', 'transfer', 'note'], 'encabezado de Wallet');
+      eq(lines[0], ['account', 'category', 'currency', 'amount', 'ref_currency_amount', 'type', 'payment_type', 'note', 'date', 'transfer', 'payee', 'labels'], 'encabezado de Wallet');
       const rows = lines.slice(1).map(c => Object.fromEntries(lines[0].map((h, i) => [h, c[i]])));
-      const seguro = rows.filter(r => /^seguro de(l)? veh[ií]culo$/i.test(r.category));
-      eq(seguro.length, 3, 'pagos de seguro en Wallet');
-      assert(rows.some(r => r.type === 'Income'), 'falta el ingreso');
+      const seguro = rows.filter(r => r.category === 'Seguro' && Number(r.amount) !== 0);
+      eq(seguro.length, 4, 'pagos de seguro en Wallet');
+      assert(rows.some(r => r.type === 'Ingreso'), 'falta el ingreso');
       const dvSeguro = { fecha: '2026-03-05', monto: 45000 };   // fila "Seguro Automotor" de drivvo-mini.csv
       assert(drivvo.includes('2026-03-05 10:00:00,209300,Seguro Automotor'), 'drivvo-mini.csv cambió: actualizar dvSeguro');
       const days = d => Math.abs(Date.parse(d.slice(0, 10)) - Date.parse(dvSeguro.fecha)) / 86400000;
-      assert(seguro.some(r => days(r.date) <= 5 && Math.abs(Number(r.amount) - dvSeguro.monto) <= dvSeguro.monto * 0.01), 'ningún pago de Wallet coincide con el seguro de Drivvo');
+      assert(seguro.some(r => days(r.date) <= 5 && Math.abs(Math.abs(Number(r.amount)) - dvSeguro.monto) <= dvSeguro.monto * 0.01), 'ningún pago de Wallet coincide con el seguro de Drivvo');
+    });
+
+    await test('T4.3 CSP activa y con el hash del script actual', async () => {
+      const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
+      const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/) || [])[1];
+      assert(csp, 'falta la CSP');
+      const body = html.match(/\n<script type="module">([\s\S]*?)<\/script>/)[1];
+      const { createHash } = await import('node:crypto');
+      const h = createHash('sha256').update(body, 'utf8').digest('base64');
+      assert(csp.includes(`'sha256-${h}'`), `el hash de la CSP no coincide con el script: correr python3 tasks/csp-hash.py`);
+      for (const d of ["object-src 'none'", "base-uri 'self'", "default-src 'self'"]) assert(csp.includes(d), `falta ${d}`);
+      assert(!/script-src[^;]*'unsafe-inline'/.test(csp), 'script-src no debe permitir unsafe-inline');
     });
 
     await test('carga demo sin errores y estado inicial vacío', async () => {
@@ -152,6 +165,213 @@ async function main() {
 
       const s = await alertSummary(page);
       eq({ red: s.red, yellow: s.yellow, green: s.green }, { red: [], yellow: [], green: ['ultimoAceiteKm', 'ultimoRotacionKm'] }, 'alertas tras Drivvo');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T3.2 import Wallet: vincula el seguro de Drivvo, UTC−3, cuota adelantada y ajuste, dudosa, sin notas; reimportar no duplica', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
+      await settle(page);
+      const wl = walletRaw.toString('utf8');
+      const plan = await page.evaluate(t => { const g = window.__garage, p = g.buildWalletPlan(t); window.__plan = p;
+        return { esWallet: g.isWalletCSV(t), filas: p.filas.map(f => [f.fecha, f.rec, f.monto, f.accion, f.clase || null, f.periodo]), rejected: p.rejected.map(r => r.motivo),
+          ignoradas: p.ignoradas, links: p.links.map(e => [e.tipo, e.monto, e.recurrenteId, e.periodo, e.clase]), json: JSON.stringify(p.expenses) }; }, wl);
+      assert(plan.esWallet, 'no detectó el CSV de Wallet');
+      eq(plan.filas, [
+        ['2026-03-07T10:15:00', 'seguro', 45200, 'vincula', 'cuota', '2026-03'],
+        ['2026-04-06T09:00:00', 'seguro', 48900, 'nueva', 'cuota', '2026-04'],
+        ['2026-04-15T15:00:00', 'patente', 18500, 'nueva', 'cuota', '2026-04'],
+        ['2026-04-15T15:00:00', 'patente', 18500, 'nueva', 'ajuste', '2026-04'],
+        ['2026-04-30T21:13:14', 'seguro', 52300, 'nueva', 'cuota', '2026-05'],   // 2026-05-01T00:13Z es 30/04 en Argentina; abril ya está pago → cuota de mayo
+        ['2026-05-20T12:00:00', 'seguro', 1333, 'nueva', 'ajuste', '2026-05'],   // pago chico en un mes ya cubierto: ajuste
+        ['2026-06-06T11:00:00', 'seguro', 52300, 'dudosa', null, '2026-06']
+      ], 'filas del plan');
+      eq(plan.rejected, ['monto 0'], 'rechazadas');
+      eq(plan.ignoradas, { Supermercado: 1 }, 'ignoradas');
+      eq(plan.links, [['Seguro Automotor', 45000, 'seguro', '2026-03', 'cuota']], 'vínculo con el seguro de Drivvo');
+      assert(!/CUIT|Ficticia|Diferencia/.test(plan.json), 'se importó la nota de Wallet');
+
+      // Vista previa: la dudosa arranca destildada; tildarla la suma.
+      await page.evaluate(() => window.__garage.showPlanPreview(window.__plan));
+      const go = page.locator('#imp-go');
+      eq(await go.textContent(), 'Importar 6 pagos', 'botón sin la dudosa');
+      eq(await page.locator('#wl-n-vincula').textContent(), '1', 'vinculadas en la vista previa');
+      const dud = page.locator('[data-wl-dudosa]');
+      eq(await dud.isChecked(), false, 'la dudosa arranca destildada');
+      await dud.check();
+      eq(await go.textContent(), 'Importar 7 pagos', 'botón con la dudosa');
+      await go.click();
+      await page.waitForFunction(() => window.__garage.state.expenses.length === 9);
+      await settle(page);
+      const after = await page.evaluate(() => { const g = window.__garage, E = g.state.expenses;
+        const dv = E.find(e => e.origen === 'drivvo' && e.tipo === 'Seguro Automotor');
+        return { dv: [dv.monto, dv.fecha, dv.recurrenteId, dv.periodo, dv.clase], wallet: E.filter(e => e.origen === 'wallet').length,
+          seguro: g.recPayments({ id: 'seguro' }).map(p => [p.periodo, p.clase, p.monto]) }; });
+      eq(after.dv, [45000, '2026-03-05T10:00:00', 'seguro', '2026-03', 'cuota'], 'el gasto de Drivvo queda vinculado sin cambiar monto ni fecha');
+      eq(after.wallet, 6, 'gastos nuevos de Wallet');
+      eq(after.seguro, [['2026-03', 'cuota', 45000], ['2026-04', 'cuota', 48900], ['2026-05', 'cuota', 52300], ['2026-05', 'ajuste', 1333], ['2026-06', 'cuota', 52300]], 'pagos del seguro');
+
+      const again = await page.evaluate(t => { const p = window.__garage.buildWalletPlan(t); return { nuevos: p.newExpenses.length, links: p.links.length, dupes: p.dupes }; }, wl);
+      eq(again, { nuevos: 0, links: 0, dupes: 7 }, 'reimportación');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T3.2 Wallet acepta ";", "," y tab, con y sin BOM; Drivvo después de Wallet avisa', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const wl = walletRaw.toString('utf8');
+      const variantes = [wl, wl.replace(/^﻿/, ''), wl.replace(/;/g, ','), wl.replace(/^﻿/, '').replace(/;/g, '\t')];
+      const res = await page.evaluate(([vs, dv]) => { const g = window.__garage;
+        return { wallet: vs.map(t => g.isWalletCSV(t)), drivvo: g.isWalletCSV(dv), ids: vs.map(t => g.buildWalletPlan(t).filas.map(f => f.id).join()) }; }, [variantes, drivvo]);
+      eq(res.wallet, [true, true, true, true], 'detección de Wallet');
+      eq(res.drivvo, false, 'Drivvo no se confunde con Wallet');
+      assert(res.ids.every(x => x === res.ids[0]) && res.ids[0].split(',').length === 7, 'mismos IDs con cualquier separador');
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildWalletPlan(t)); }, wl);
+      await settle(page);
+      await page.evaluate(t => { const g = window.__garage; g.showPlanPreview(g.buildDrivvoPlan(t)); }, drivvo);
+      assert(await page.locator('#imp-wl-orden').isVisible(), 'falta el aviso de orden Drivvo → Wallet');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T3.2 Wallet: fechas sin zona o sin hora, cuota pagada antes de fin de mes, categorías ajenas, y "Impuestos" de Drivvo se cruza con la patente', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(() => window.__garage.store.writeMany('expenses', [{ id: 'dv_imp', fecha: '2026-04-14T09:00:00', odometro: null, categoria: 'TRAMITES', tipo: 'Impuestos', descripcion: '', monto: 18450, local: '', grupoId: null, origen: 'drivvo' }]));
+      await settle(page);
+      const csv = 'category,amount,type,date\nPatente,-18500,Gasto,2026-04-15 02:00:00\nSeguro,-50000,Gasto,2026-05-01\nSeguro,-50000,Gasto,2026-06-01T00:13:00Z\nSeguro,-1000,Gasto,2026-06-15T15:00:00Z\nSeguros,-9000,Gasto,2026-06-16T15:00:00Z\nImpuestos,-9000,Gasto,2026-06-16T15:00:00Z\n';
+      const r = await page.evaluate(t => { const p = window.__garage.buildWalletPlan(t); return { filas: p.filas.map(f => [f.fecha, f.accion, f.con || null, f.periodo, f.clase || null]), ign: p.ignoradas }; }, csv);
+      eq(r.filas, [['2026-04-14T23:00:00', 'vincula', 'dv_imp', '2026-04', 'cuota'], ['2026-05-01T12:00:00', 'nueva', null, '2026-05', 'cuota'],
+        ['2026-05-31T21:13:00', 'nueva', null, '2026-06', 'cuota'],   // mayo ya pagado y junio libre: es la cuota de junio pagada el 31/05 a la noche
+        ['2026-06-15T12:00:00', 'nueva', null, '2026-06', 'ajuste']], 'fechas, períodos y cruce con Impuestos');
+      eq(r.ign, { Seguros: 1, Impuestos: 1 }, '"Seguros" e "Impuestos" de Wallet no son del auto');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T3.3 vincular pagos anteriores de Drivvo: muestra cuántos, no cambia montos y es idempotente', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
+      await saveSettings(page, { recurrentes: { seguro: { id: 'seguro', tipo: 'seguro', nombre: 'Seguro', modo: 'mensual', diaVencimiento: 10, desde: '2026-11', activo: true } } });
+      await settle(page);
+      await goTab(page, 'ajustes');
+      const btn = page.locator('#rec-vincular');
+      eq(await btn.textContent(), 'Vincular pagos anteriores (1)', 'botón con la cantidad');
+      await btn.click();
+      await page.locator('#confirm-ok').click();
+      await page.waitForFunction(() => window.__garage.state.expenses.some(e => e.recurrenteId === 'seguro'));
+      await settle(page);
+      const r = await page.evaluate(() => { const g = window.__garage, e = g.state.expenses.find(x => x.tipo === 'Seguro Automotor');
+        return { e: [e.monto, e.fecha, e.recurrenteId, e.periodo, e.cubre, e.clase], otros: g.state.expenses.filter(x => x.recurrenteId).length, otra: g.buildVinculos().length }; });
+      eq(r, { e: [45000, '2026-03-05T10:00:00', 'seguro', '2026-03', 1, 'cuota'], otros: 1, otra: 0 }, 'vínculo y segunda pasada');
+      eq(await page.locator('#rec-vincular').count(), 0, 'el botón desaparece cuando no queda nada por vincular');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T4.5 respaldo JSON: lista blanca de ajustes (clave desconocida y tipos inválidos se ignoran; un respaldo legítimo entra completo)', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      // Ajustes legítimos de todos los tipos que guarda la app.
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
+      await saveSettings(page, { vencimientos: { vtv: '2026-11-20', seguro: '2027-03-01' }, noAplica: { oblea: true }, pendientes: { pastillas: '2026-11-01', presion: false },
+        revisiones: { presion: [{ fecha: '2026-10-01', km: 209000 }] }, cuentas: ['Efectivo', 'Visa'], ipc: { '2026-09': 2.1 }, ipcFecha: '2026-11-01T10:00:00.000Z',
+        recurrentes: { seguro: { id: 'seguro', tipo: 'seguro', nombre: 'Seguro', modo: 'mensual', diaVencimiento: 10, desde: '2026-11', activo: true, aseguradora: 'X', montoEstimado: 60000 } } });
+      await settle(page);
+      const legit = await page.evaluate(() => { const g = window.__garage, r = g.settingsDeRespaldo(g.state.settings);
+        return { ign: r.ignorados, keys: Object.keys(g.state.settings).filter(k => !(k in r.limpio)), same: JSON.stringify(r.limpio.revisiones) === JSON.stringify(g.state.settings.revisiones) }; });
+      eq(legit, { ign: [], keys: [], same: true }, 'un respaldo exportado por la app pasa entero');
+      // Respaldo manipulado.
+      const evil = JSON.stringify({ app: 'garage-radar', version: 1, refuels: [], expenses: [], settings: {
+        hack: { x: 1 }, __proto__x: 1, vehiculo: { nombre: 'A'.repeat(5000), anio: 'dos mil' }, vencimientos: { vtv: '2027-01-01', otra: '2027-01-01', oblea: 'mañana' },
+        cuentas: 'Visa', ultimoAceiteKm: -5, ultimoAceiteFecha: '2026-01-01', recurrentes: { seguro: { modo: 'mensual', diaVencimiento: 99, aseguradora: 7 }, raro: { modo: 'mensual' } } } });
+      const r = await page.evaluate(async t => { const g = window.__garage, p = g.buildJsonPlan(t); g.showPlanPreview(p);
+        return { ign: p.settingsIgnorados.sort(), s: p.settings }; }, evil);
+      eq(r.ign, ['__proto__x', 'cuentas', 'hack', 'oblea', 'otra', 'raro', 'ultimoAceiteKm'], 'claves ignoradas');
+      eq([r.s.vehiculo.nombre.length, r.s.vehiculo.anio, r.s.vencimientos, r.s.ultimoAceiteFecha, r.s.recurrentes.seguro.diaVencimiento, r.s.recurrentes.seguro.aseguradora],
+        [60, null, { vtv: '2027-01-01' }, '2026-01-01', null, ''], 'valores saneados');
+      assert(await page.locator('#imp-ign').isVisible(), 'la vista previa no avisa lo ignorado');
+      await page.locator('#imp-go').click();
+      await page.waitForFunction(() => window.__garage.state.settings.vencimientos.vtv === '2027-01-01');
+      await settle(page);
+      const after = await page.evaluate(() => { const s = window.__garage.state.settings; return { hack: 'hack' in s, cuentas: s.cuentas, nombre: s.vehiculo.nombre.length }; });
+      eq(after, { hack: false, cuentas: ['Efectivo', 'Visa'], nombre: 60 }, 'tras importar no entra lo ignorado');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T5.1 borrar y deshacer restaura el gasto con el mismo ID; pasados 5 s el borrado queda firme', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await page.evaluate(async t => { const g = window.__garage; await g.executePlan(g.buildDrivvoPlan(t)); }, drivvo);
+      await settle(page);
+      const antes = await page.evaluate(() => { const g = window.__garage; return { n: g.state.expenses.length, aceite: g.state.settings.ultimoAceiteKm }; });
+      await goTab(page, 'gastos');
+      const id = await page.evaluate(() => window.__garage.state.expenses.find(e => e.tipo === 'Seguro Automotor').id);
+      await page.locator(`[data-action=del-expense][data-id="${id}"]`).click();
+      eq(await page.evaluate(() => window.__garage.state.expenses.length), antes.n - 1, 'desaparece al instante');
+      const undo = page.locator('.toast.undo button');
+      assert(await undo.isVisible(), 'falta el botón Deshacer');
+      const box = await undo.boundingBox(), bar = await page.locator('#tabbar').boundingBox();
+      assert(box.y + box.height <= bar.y, 'el toast tapa la barra inferior');
+      await undo.click();
+      await settle(page);
+      const r1 = await page.evaluate(i => { const g = window.__garage; return { n: g.state.expenses.length, esta: g.state.expenses.some(e => e.id === i), store: g.store.__debug ? null : true, aceite: g.state.settings.ultimoAceiteKm }; }, id);
+      eq([r1.n, r1.esta, r1.aceite], [antes.n, true, antes.aceite], 'deshacer restaura el mismo ID y los contadores');
+      await page.waitForTimeout(5300);
+      eq(await page.evaluate(i => window.__garage.state.expenses.some(e => e.id === i), id), true, 'deshacer no deja un borrado programado');
+      // Borrar sin deshacer: a los 5 s se borra en el almacén (una suscripción nueva tampoco lo trae).
+      await page.locator(`[data-action=del-expense][data-id="${id}"]`).click();
+      await page.waitForTimeout(5300);
+      const r2 = await page.evaluate(i => new Promise(res => { const g = window.__garage; const un = g.store.subscribe('expenses', d => { res({ store: d.some(e => e.id === i), n: g.state.expenses.length }); setTimeout(() => un && un(), 0); }); }), id);
+      eq(r2, { store: false, n: antes.n - 1 }, 'borrado firme');
+      eq(await page.locator('.toast.undo').count(), 0, 'el toast se va');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T5.2 error de escritura: aviso fijo y punto rojo hasta que otra escritura se confirma; pendiente sin conexión', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const hdr = () => page.evaluate(() => [document.querySelector('#hdr-dot').dataset.s, document.querySelector('#hdr-sync').textContent, !document.querySelector('#global-error').hidden]);
+      await page.evaluate(() => window.__garage.writeFailed({ code: 'permission-denied', message: 'Missing or insufficient permissions.' }));
+      await settle(page);
+      const e1 = await hdr();
+      eq([e1[0], e1[2]], ['err', true], 'error visible y persistente');
+      await page.waitForTimeout(7000);
+      eq((await hdr())[2], true, 'el aviso sigue después de que se van los toasts');
+      await page.evaluate(() => window.__garage.writeOk()); await settle(page);
+      eq((await hdr()).slice(0, 1).concat((await hdr())[2]), ['demo', false], 'una escritura buena lo limpia');
+      // Sin conexión con cambios pendientes (en producción lo marca Firestore por colección).
+      const off = await page.evaluate(() => { const g = window.__garage; g.state.online = false; g.setPending('expenses', true); g.setPending('settings', false);
+        const r = g.state.pending; g.setPending('expenses', false); return [r, g.state.pending]; });
+      eq(off, [true, false], 'una colección sin pendientes no borra lo pendiente de otra');
+      eq(errors.filter(x => !x.includes('permission')), [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T5.3 km estimado con fecha simulada; sin datos suficientes no inventa; "actualizar km" en un campo', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const mk = (id, fecha, odometro) => ({ id, fecha, odometro, combustible: 'NAFTA', grado: 'Nafta', volumen: 40, costoTotal: 50000, lleno: true, estacion: '', notas: '', origen: 'manual' });
+      // Una sola carga: no hay ritmo → no estima.
+      await page.evaluate(d => window.__garage.store.writeMany('refuels', d), [mk('r1', '2026-09-01T10:00:00', 200000)]);
+      await settle(page);
+      eq(await page.evaluate(() => window.__garage.derive().kmEst), null, 'sin ritmo no estima');
+      // 30 km/día entre el 01/08 y el 01/10; el 05/11 (35 días después) se esperan 200000 + 2 * 30 * 30.5… → ritmo exacto con dos puntos.
+      await page.evaluate(d => window.__garage.store.writeMany('refuels', d), [mk('r0', '2026-08-15T10:00:00', 198500), mk('r2', '2026-10-01T10:00:00', 200900)]);
+      await settle(page);
+      const e = await page.evaluate(() => { const D = window.__garage.derive(); return { est: D.kmEst, now: D.kmNow, alert: D.kmAlert, lbl: document.querySelector('#hdr-km-label').textContent, km: document.querySelector('#hdr-km').textContent }; });
+      const ritmo = (200900 - 198500) / 47, esperado = 200900 + ritmo * 35;
+      assert(Math.abs(e.est.km - esperado) <= esperado * 0.05, `estimado ${e.est.km} fuera de ±5 % de ${Math.round(esperado)}`);
+      eq([e.now, e.alert, e.lbl, e.km.startsWith('≈')], [200900, e.est.km, 'Km estimados', true], 'encabezado marca el estimado');
+      // Actualizar km: un campo, guardar.
+      await page.locator('[data-action=update-km]').click();
+      await page.locator('#km-val').fill('190000');
+      await page.locator('#km-form button[type=submit]').click();
+      assert(await page.locator('#km-err').isVisible(), 'acepta menos km que el último registro');
+      await page.locator('#km-val').fill('202.150');
+      await page.locator('#km-form button[type=submit]').click();
+      await page.locator('#km-form').waitFor({ state: 'detached' });
+      await settle(page);
+      const a = await page.evaluate(() => { const g = window.__garage, D = g.derive(); return { m: g.state.settings.kmManual, now: D.kmNow, est: D.kmEst, lbl: document.querySelector('#hdr-km-label').textContent }; });
+      eq(a, { m: { km: 202150, fecha: '2026-11-05' }, now: 202150, est: null, lbl: 'Km actuales' }, 'tras actualizar deja de estimar');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });
@@ -436,7 +656,8 @@ async function main() {
       // balanceo además vencen por fecha el 01/12/2026 (26 días ≤ 30). Aceite: 219.100 km / 15/02/2027.
       const s = await alertSummary(page);
       // El seguro del respaldo (vencimientos.seguro = 01/03/2027) migra a recurrente mensual: al día hasta marzo.
-      eq(s, { total: 32, red: ['oblea'], yellow: ['ultimoAlineacionKm', 'ultimoBalanceoKm', 'ultimoRotacionKm', 'vtv'], green: ['pruebaHidraulica', 'seguro', 'ultimoAceiteKm'], none: 24 }, 'conteo de alertas con reloj fijo en 2026-11-05');
+      // T5.3: el último registro es del 20/09; a ~26,8 km/día el estimado al 05/11 (≈ 215.834 km) ya pasó los 215.000 de neumáticos.
+      eq(s, { total: 32, red: ['oblea', 'ultimoAlineacionKm', 'ultimoBalanceoKm', 'ultimoRotacionKm'], yellow: ['vtv'], green: ['pruebaHidraulica', 'seguro', 'ultimoAceiteKm'], none: 24 }, 'conteo de alertas con reloj fijo en 2026-11-05');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });
@@ -670,7 +891,7 @@ async function main() {
       eq(await counter(), [212000, '2026-10-01'], 'contador tras editar el gasto viejo');
       // Borrar el gasto más reciente no deja el contador por debajo de otro gasto.
       await page.locator('[data-action=del-expense][data-id=new]').click();
-      await page.locator('#confirm-ok').click();
+      await page.waitForTimeout(5300);   // T5.1: sin confirmación; el borrado queda firme a los 5 s
       await page.waitForFunction(() => window.__garage.state.expenses.length === 1);
       await settle(page);
       eq(await counter(), [212000, '2026-10-01'], 'contador tras borrar el gasto más reciente');
@@ -1178,6 +1399,15 @@ async function main() {
         await page.locator('#fl-submit').click(); await page.locator('#fl-form').waitFor({ state: 'detached' }); await settle(page);
         eq(await page.evaluate(() => Math.max(...window.__garage.state.refuels.map(r => r.odometro))), km, txt);
       }
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
+    await test('T5.4 el respaldo se baja como garage-radar-backup-AAAA-MM-DD.json', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      await goTab(page, 'ajustes');
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action=export]').click()]);
+      assert(/^garage-radar-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });
