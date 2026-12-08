@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6yBC6WF1YCm+teOf9pycrzXBj9rM6q+kg8cIbEAOhoY=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-DjnvTVcPGxr9UkHfTSxZR6fznsFa0ssVzcgoBW6HzBM=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https: wss:; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09080f">
@@ -80,7 +80,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .odo-val small{font-size:12px;font-weight:700;color:var(--muted);margin-left:3px}
 .sync{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:-6px 0 14px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
-.dot[data-s=off]{background:var(--red)}.dot[data-s=wait]{background:var(--yellow)}.dot[data-s=demo]{background:var(--violet)}
+.dot[data-s=off]{background:var(--red)}.dot[data-s=err]{background:var(--red);box-shadow:0 0 0 3px rgba(255,59,78,.3)}.dot[data-s=wait]{background:var(--yellow)}.dot[data-s=demo]{background:var(--violet)}
 .banner{background:rgba(255,59,78,.12);border:1px solid rgba(255,59,78,.35);color:#ffb3bb;border-radius:.8rem;padding:10px 12px;margin-bottom:14px;font-size:13px}
 
 /* Botones y campos */
@@ -804,6 +804,24 @@ function friendlyError(e) {
   if (code.includes('operation-not-allowed')) return 'El acceso con Google no está habilitado en Firebase Auth.';
   return e?.message || 'Ocurrió un error inesperado.';
 }
+/* T5.2: estado de las escrituras. "Pendiente" sale de hasPendingWrites de cada colección (antes la última suscripción
+   pisaba a las otras). Un error queda fijo (aviso + punto rojo) hasta que otra escritura se confirma en el servidor. */
+function setPending(n, v) {
+  state.pendingBy[n] = v;
+  const p = Object.values(state.pendingBy).some(Boolean);
+  if (p !== state.pending) { state.pending = p; if (state.user) renderHeader(derive()); }
+}
+function writeFailed(e) {
+  const msg = friendlyError(e);
+  state.writeError = msg;
+  showGlobalError(`No se pudo guardar: ${msg} Lo último que cargaste puede no estar en la nube; revisalo cuando se resuelva.`);
+  toast(msg, 'err'); scheduleRender();
+}
+function writeOk() {
+  if (!state.writeError) return;
+  state.writeError = null; showGlobalError(''); scheduleRender();
+  toast('Se volvió a guardar bien.', 'ok');
+}
 function showGlobalError(msg) {
   const el = $('#global-error');
   el.textContent = msg; el.hidden = !msg;
@@ -814,7 +832,7 @@ const state = {
   user: null, refuels: [], expenses: [], settings: {},
   loaded: { refuels: false, expenses: false, settings: false },
   fresh: { refuels: false, expenses: false, settings: false },   // lo último que llegó es del servidor, no de la caché
-  online: navigator.onLine, pending: false,
+  online: navigator.onLine, pending: false, pendingBy: {}, writeError: null,
   ui: { win: 12, fuel: 'GNC', cat: 'ALL', fuelLimit: 15, gxLimit: 20, expanded: new Set(), editRefuel: null, lleno: true, flOrder: [], flPre: null, flFuel: 'GNC', flArmed: null, tab: 'resumen', grpOpen: new Map() }
 };
 let store = null;       // almacén activo (memoria o Firestore)
@@ -893,15 +911,15 @@ function createFirestoreStore(uid) {
   const { db, fsM } = fb;
   const col = n => fsM.collection(db, 'users', uid, n);
   const settingsRef = fsM.doc(db, 'users', uid, 'settings', 'main');
-  const fire = p => p.catch(e => { toast(friendlyError(e), 'err'); showGlobalError(friendlyError(e)); });
+  const fire = p => p.then(writeOk, writeFailed);
   return {
     subscribe(n, cb, onErr) {
       const meta = { includeMetadataChanges: true };
       if (n === 'settings') {
-        return fsM.onSnapshot(settingsRef, meta, s => { state.pending = s.metadata.hasPendingWrites; cb(s.exists() ? s.data() : {}, s.metadata.fromCache); }, onErr);
+        return fsM.onSnapshot(settingsRef, meta, s => { setPending(n, s.metadata.hasPendingWrites); cb(s.exists() ? s.data() : {}, s.metadata.fromCache); }, onErr);
       }
       return fsM.onSnapshot(col(n), meta, s => {
-        state.pending = s.metadata.hasPendingWrites;
+        setPending(n, s.metadata.hasPendingWrites);
         cb(s.docs.map(d => ({ ...d.data(), id: d.id })), s.metadata.fromCache);
       }, onErr);
     },
@@ -1803,9 +1821,11 @@ function renderHeader(D) {
   $('#hdr-vehicle').textContent = [v.nombre, v.modelo, v.anio].filter(Boolean).join(' · ') || 'Mi vehículo';
   $('#hdr-km').innerHTML = D.kmNow !== null ? `${nf(D.kmNow)}<small>km</small>` : '—';
   const dot = $('#hdr-dot'); let s = 'ok', txt = 'En la nube';
-  if (DEMO) { s = 'demo'; txt = 'Modo demo local · datos en memoria'; }
+  if (state.writeError) { s = 'err'; txt = 'Error al guardar · mirá el aviso de arriba'; }
+  else if (DEMO) { s = 'demo'; txt = 'Modo demo local · datos en memoria'; }
+  else if (!state.online && state.pending) { s = 'off'; txt = 'Sin conexión · hay cambios pendientes de sincronizar'; }
   else if (!state.online) { s = 'off'; txt = 'Sin conexión · mostrando datos en caché'; }
-  else if (state.pending) { s = 'wait'; txt = 'Sincronizando…'; }
+  else if (state.pending) { s = 'wait'; txt = 'Guardando…'; }
   dot.dataset.s = s; $('#hdr-sync').textContent = txt;
 }
 
@@ -3110,7 +3130,7 @@ async function boot() {
 
   if (DEMO) {
     store = createMemoryStore();
-    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, borrarConDeshacer, computeAlerts, serviceCounters,
+    window.__garage = { state, store, sugerirTipo, openVisitModal, fzPull, fzEntrante, derive, ipcFactor, cifrarSobre, b64u, deb64u, fzEvent, fzId, fzQueue, fzCambio, flushOutbox, leerCodigoFG, fzStatus, buildDrivvoPlan, buildJsonPlan, buildWalletPlan, isWalletCSV, buildVinculos, vincularAnteriores, asignarPeriodos, settingsDeRespaldo, borrarConDeshacer, writeFailed, writeOk, setPending, renderHeader, computeAlerts, serviceCounters,
       parseCSV, finishPlan, executePlan, showPlanPreview, migrateSettings, SERVICE_ITEMS, DATE_ALERTS, GROUPS, openOnboarding, markReviewed, kmRef, openAlertExpense, lastExpenseFor,
       REC_TIPOS, recurrentesList, recPayments, recCuotas, recStatus, recHistory, migrateSeguro, openRecurrenteModal, openRecPayment, openRecHistory };   // solo para pruebas locales (tests/smoke.mjs)
     enterApp({ uid: 'demo', email: 'demo@local' });

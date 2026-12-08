@@ -328,6 +328,25 @@ async function main() {
       await ctx.close();
     });
 
+    await test('T5.2 error de escritura: aviso fijo y punto rojo hasta que otra escritura se confirma; pendiente sin conexión', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const hdr = () => page.evaluate(() => [document.querySelector('#hdr-dot').dataset.s, document.querySelector('#hdr-sync').textContent, !document.querySelector('#global-error').hidden]);
+      await page.evaluate(() => window.__garage.writeFailed({ code: 'permission-denied', message: 'Missing or insufficient permissions.' }));
+      await settle(page);
+      const e1 = await hdr();
+      eq([e1[0], e1[2]], ['err', true], 'error visible y persistente');
+      await page.waitForTimeout(7000);
+      eq((await hdr())[2], true, 'el aviso sigue después de que se van los toasts');
+      await page.evaluate(() => window.__garage.writeOk()); await settle(page);
+      eq((await hdr()).slice(0, 1).concat((await hdr())[2]), ['demo', false], 'una escritura buena lo limpia');
+      // Sin conexión con cambios pendientes (en producción lo marca Firestore por colección).
+      const off = await page.evaluate(() => { const g = window.__garage; g.state.online = false; g.setPending('expenses', true); g.setPending('settings', false);
+        const r = g.state.pending; g.setPending('expenses', false); return [r, g.state.pending]; });
+      eq(off, [true, false], 'una colección sin pendientes no borra lo pendiente de otra');
+      eq(errors.filter(x => !x.includes('permission')), [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('ventana temporal: costo por km y rendimiento solo con los últimos N meses', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       const r = await page.evaluate(async () => {
