@@ -20,6 +20,7 @@
   --line:rgba(255,255,255,.07); --text:#f4f3fa; --muted:#9794ad;
   --yellow:#f7be00; --red:#ff3b4e; --green:#10d98a; --blue:#3b82ff; --violet:#8b7bff;
   --gnc:#22d3c5; --nafta:#6c8cff;
+  --blue-fill:#2b69ee; --blue-fill-hover:#2459dc; --red-fill:#dc2638;   /* rellenos de botón: texto blanco >= 4.5:1 (los --blue/--red claros quedaban en 3.5) */
   --bar-h:64px;
   --spring:cubic-bezier(.22,1,.36,1);   /* ease-out crítico: sin rebote, asienta suave */
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,"Segoe UI",Roboto,sans-serif;
@@ -92,9 +93,9 @@ button.odo{background:none;border:0;padding:0;color:inherit;font:inherit;text-al
 .chip:active,.icon-btn:active,.tabbar a:active,.pill button:active,.switch:active{transform:scale(.94);transition-duration:80ms}
 .group-head:active,button.alert:active{transform:scale(.985);transition-duration:80ms}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
-.btn-primary{background:var(--blue);color:#fff}.btn-primary:hover{background:#2f72ec}
+.btn-primary{background:var(--blue-fill);color:#fff}.btn-primary:hover{background:var(--blue-fill-hover)}
 .btn-ghost{background:transparent;border-color:var(--line);color:var(--text)}.btn-ghost:hover{background:rgba(255,255,255,.05)}
-.btn-danger{background:var(--red);color:#fff}
+.btn-danger{background:var(--red-fill);color:#fff}
 .btn-sm{padding:7px 12px;font-size:13px;border-radius:.65rem;white-space:nowrap}
 .btn-block{width:100%}
 .icon-btn{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:.6rem;border:0;background:transparent;color:var(--muted)}
@@ -192,7 +193,7 @@ button.alert{cursor:pointer}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;border:1px solid var(--line);background:transparent;border-radius:99px;padding:7px 12px;font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap}
-.chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.chip[aria-pressed=true]{background:var(--blue-fill);border-color:var(--blue-fill);color:#fff}
 .chip b{font-weight:900;margin-left:5px}
 .empty{padding:22px 10px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:.85rem}
 .more{margin-top:10px}
