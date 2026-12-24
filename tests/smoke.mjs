@@ -667,13 +667,17 @@ async function main() {
         out.dup = g.state.expenses.filter(e => e.origen === 'finanzas').length;
         // patente pagada desde Finanzas: el vencimiento avanza una sola vez; un pago muy anterior no lo mueve
         await g.store.saveSettings({ recurrentes: { patente: { tipo: 'patente', modo: 'manual', proximo: '2026-12-10', mesesSugeridos: 2, activo: true } } });
-        const pat = async (id, fecha) => {
-          const e = { ...base, id, fecha, categoria: 'Patente', categoria_vehiculo: 'TRAMITES', recurrente: 'patente', periodo: fecha.slice(0, 7) };
+        const pat = async (id, fecha, anula) => {
+          const e = anula ? { v: 1, origen: 'finanzas', evento: 'anula', id, gasto: anula, rev: 1 }
+            : { ...base, id, fecha, categoria: 'Patente', categoria_vehiculo: 'TRAMITES', recurrente: 'patente', periodo: fecha.slice(0, 7) };
           sobres.splice(0, sobres.length, await g.cifrarSobre(kb, 'salida', new TextEncoder().encode(JSON.stringify(e)), id));
           await g.fzPull(fake); await g.fzPull(fake); await new Promise(r => setTimeout(r, 50));
           return g.state.settings.recurrentes.patente.proximo;
         };
         out.pat = [await pat('fz-pat1', '2026-10-05'), await pat('fz-pat2', '2026-12-09'), await pat('fz-pat3', '2027-05-01')];
+        // anular: el que no movió la fecha no la toca; el último la devuelve; uno anterior a otro pago ya no
+        out.anula = [await pat('fz-pat1-r1', '', 'fz-pat1'), await pat('fz-pat3-r1', '', 'fz-pat3')];
+        await pat('fz-pat4', '2027-02-09'); await pat('fz-pat5', '2027-04-09'); out.anula.push(await pat('fz-pat4-r1', '', 'fz-pat4'), await pat('fz-pat5-r1', '', 'fz-pat5'));
         return out;
       });
       eq(r.gastos, [['fz-mov1', 'OTROS', 'Lavadero', 4500.5, 'Visa', '2026-11-20T12:00:00']], 'el lavadero entra como Otros/Lavadero con su id; el peaje anulado no queda');
@@ -681,6 +685,7 @@ async function main() {
       eq(r.borrados, ['fz-mov1', 'fz-mov2', 'fz-mov3', 'fz-mov3-r1', 'fz-mov4'], 'se borran los guardados y los inválidos; el que no abre queda en el buzón');
       eq(r.dup, 1, 'no se duplica');
       eq(r.pat, ['2026-12-10', '2027-02-10', '2027-07-01'], 'pagar la patente desde Finanzas adelanta el próximo vencimiento');
+      eq(r.anula, ['2027-07-01', '2027-02-10', '2027-06-10', '2027-04-10'], 'anular ese pago en Finanzas devuelve el vencimiento de antes, solo si nadie lo movió después');
       eq(errors, [], 'errores de consola');
       await ctx.close();
     });
