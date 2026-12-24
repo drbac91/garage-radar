@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-dgIauqKabKFgZ7m03a1TYeoBk/804lavdWtlQXJqGhk=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://api.argentinadatos.com https://api.open-meteo.com https://*.workers.dev; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-SRJIBLwxsIay/ED7NwFozwJyi9vIHu2tYc7oH+8JZu0=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://api.argentinadatos.com https://api.open-meteo.com https://*.workers.dev; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#eef4f8" media="(prefers-color-scheme:light)">
@@ -808,6 +808,11 @@ function recAdelanta(e) {
   const r = e.recurrenteId && recById(e.recurrenteId), pago = datePart(e.fecha);
   return r && r.modo === 'manual' && isValidDate(r.proximo) && dayDiff(pago, datePart(r.proximo)) <= 30 ? recProximo(r, pago) : null;
 }
+// Si se anula ese pago vuelve la fecha de antes (`vencia`), salvo que otro pago o vos la hayan movido después.
+function recVuelve(e) {
+  const r = e.vencia && e.recurrenteId && recById(e.recurrenteId);
+  return r && datePart(r.proximo) === recProximo({ ...r, proximo: e.vencia }, datePart(e.fecha)) ? e.vencia : null;
+}
 // Historial (T2.5): serie por período (monto por cuota), ajuste acumulado total y desde el inicio de la póliza.
 function recHistory(r) {
   const pays = recPayments(r), serie = new Map();
@@ -1353,10 +1358,15 @@ async function fzPull(fetchFn = fetch) {
       const confirmado = hacer => new Promise((ok, mal) => hacer(si => si ? ok() : mal()));
       try {   // se espera al servidor: si rechaza, el sobre queda en el buzón y se corta (una anulación posterior no puede adelantarse)
         if (x && x.doc && !state.expenses.some(e => e.id === x.doc.id)) {
+          const next = recAdelanta(x.doc); if (next) x.doc.vencia = datePart(recById(x.doc.recurrenteId).proximo);
           await confirmado(fin => store.save('expenses', x.doc, fin));
-          const next = recAdelanta(x.doc); if (next) await store.saveSettings({ recurrentes: { [x.doc.recurrenteId]: { proximo: next } } });
+          if (next) await store.saveSettings({ recurrentes: { [x.doc.recurrenteId]: { proximo: next } } });
         }
-        if (x && x.anula && state.expenses.some(e => e.id === x.anula && e.origen === 'finanzas')) await confirmado(fin => store.remove('expenses', x.anula, fin));
+        const anulado = x && x.anula && state.expenses.find(e => e.id === x.anula && e.origen === 'finanzas');
+        if (anulado) {
+          const antes = recVuelve(anulado); if (antes) await store.saveSettings({ recurrentes: { [anulado.recurrenteId]: { proximo: antes } } });   // antes de borrar: si se corta, reintenta sin repetirlo
+          await confirmado(fin => store.remove('expenses', x.anula, fin));
+        }
       } catch (e) { fzResumen = 'No se pudo guardar un gasto que mandó Finanzas: queda en el buzón y se reintenta.'; return; }
       if (x) cuenta.guardados++; else cuenta.descartados++;
       if (x && x.completar) lsSet(FZ_COMPLETAR, [...lsGet(FZ_COMPLETAR, []).filter(c => c.id !== x.completar.id), x.completar].slice(-100));
@@ -3110,6 +3120,7 @@ function openExpenseModal(existing, ctx = null) {
       grupoId: existing?.grupoId || null, origen: existing?.origen || 'manual',
       ...((link || existing?.vencimientoId) ? { vencimientoId: link ? link.id : existing.vencimientoId } : {}),   // qué alerta originó el gasto
       ...(noReinicia.length || existing?.noReinicia ? { noReinicia } : {}),
+      ...(existing?.vencia ? { vencia: existing.vencia } : {}),   // editarlo no pierde la fecha a la que vuelve si se anula
       ...recF
     };
     const eid = existing ? await store.save('expenses', xdoc) : await guardarNuevo('expenses', 'gasto', xdoc);
