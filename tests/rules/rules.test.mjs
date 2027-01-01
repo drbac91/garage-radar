@@ -26,6 +26,7 @@ const manualE = { fecha: '2026-11-05T10:00:00', odometro: null, categoria: 'TRAM
   vencimientoId: 'vtv', noReinicia: ['aceite'], recurrenteId: 'seguro', periodo: '2026-11', cubre: 1, clase: 'cuota', variacionPct: 3.5 };
 await want('gasto manual completo', setDoc(doc(db, 'users', UID, 'expenses', 'e1'), manualE), true);
 await want('gasto Finanzas', setDoc(doc(db, 'users', UID, 'expenses', 'fz-abc123'), { fecha: '2026-11-05T12:00:00', odometro: null, categoria: 'OTROS', cuenta: 'Visa', cuotas: 3, tipo: 'Peaje', descripcion: 'x', monto: 1500, local: '', grupoId: null, origen: 'finanzas' }), true);
+await want('gasto Finanzas corregido', setDoc(doc(db, 'users', UID, 'expenses', 'fz-abc124'), { fecha: '2026-11-05T12:00:00', odometro: null, categoria: 'OTROS', cuenta: 'Visa', cuotas: 3, tipo: 'Peaje', descripcion: 'x', monto: 1500, local: '', grupoId: null, origen: 'finanzas', fz: { rev: 2, categoria: 'OTROS', tipo: 'Peaje', descripcion: '' } }), true);
 await want('gasto legado con campo extra', setDoc(doc(db, 'users', UID, 'expenses', 'old1'), { ...manualE, campoViejo: 'x' }), true);
 await want('lote (writeMany)', (() => { const b = writeBatch(db); b.set(doc(db, 'users', UID, 'expenses', 'b1'), manualE); b.set(doc(db, 'users', UID, 'expenses', 'b2'), manualE); return b.commit(); })(), true);
 await want('borrar gasto', deleteDoc(doc(db, 'users', UID, 'expenses', 'b2')), true);
