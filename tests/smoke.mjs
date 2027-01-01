@@ -690,6 +690,62 @@ async function main() {
       await ctx.close();
     });
 
+    await test('B3 corrige: Finanzas corrige un gasto ya mandado sin pisar lo que cargaste acá', async () => {
+      const { ctx, page, errors } = await openDemo(browser, base);
+      const r = await page.evaluate(async () => {
+        const g = window.__garage, out = {}, kb = new Uint8Array(32).fill(7), token = 'T'.repeat(40);
+        localStorage.setItem('gr_fz_link', JSON.stringify({ url: 'https://buzon.workers.dev', k: g.b64u(kb), token }));
+        let sobres = [];
+        const fake = async (url, o = {}) => o.method === 'DELETE' ? { ok: true, status: 200 } : { ok: true, status: 200, json: async () => sobres };
+        const manda = async (...evs) => {
+          sobres = []; for (const e of evs) sobres.push(await g.cifrarSobre(kb, 'salida', new TextEncoder().encode(JSON.stringify(e)), e.id));
+          await g.fzPull(fake); await new Promise(r => setTimeout(r, 30));
+        };
+        const base = { v: 1, origen: 'finanzas', evento: 'crea', tipo: 'gasto', fecha: '2026-11-20', monto: '1000.00', cuenta: 'Visa', cuotas: 1, categoria: 'Peajes', categoria_vehiculo: 'PEAJES', descripcion: 'Peaje' };
+        const corr = (gasto, rev, mas) => ({ ...base, evento: 'corrige', id: `${gasto}-r${rev}`, gasto, rev, ...mas });
+        const de = id => g.state.expenses.find(e => e.id === id), ver = id => { const e = de(id); return e ? [e.fecha.slice(0, 10), e.monto, e.cuenta, e.categoria, e.tipo, e.descripcion, e.odometro] : null; };
+        // sin tocar acá: entra todo
+        await manda({ ...base, id: 'fz-movc1' });
+        await manda(corr('fz-movc1', 2, { fecha: '2026-11-22', monto: '1500.50', cuenta: 'Efectivo', categoria_vehiculo: 'LAVADERO', descripcion: 'Lavado' }));
+        out.todo = ver('fz-movc1');
+        await manda(corr('fz-movc1', 1, { monto: '9.00' }), corr('fz-movc1', 2, { monto: '8.00' }), { ...base, id: 'fz-movc1' });   // vieja, repetida y alta repetida
+        out.vieja = ver('fz-movc1');
+        // editado acá: manda Finanzas en la plata y la fecha; lo demás se queda
+        await manda({ ...base, id: 'fz-movc2', categoria_vehiculo: 'REPARACION' });
+        await g.store.save('expenses', { ...de('fz-movc2'), odometro: 250000, categoria: 'PREVENTIVO', tipo: 'Aceite', local: 'Taller', noReinicia: ['aceite'] });
+        await manda(corr('fz-movc2', 1, { monto: '2000.00', categoria_vehiculo: 'TRAMITES', descripcion: 'Service' }));
+        out.editado = [...ver('fz-movc2'), de('fz-movc2').local, de('fz-movc2').noReinicia];
+        // anterior a `fz`: no se sabe qué se editó
+        await manda({ ...base, id: 'fz-movc3' }); const { fz, ...sinFz } = de('fz-movc3'); await g.store.save('expenses', { ...sinFz, tipo: 'Autopista' });
+        await manda(corr('fz-movc3', 1, { monto: '3000.00', categoria_vehiculo: 'LAVADERO' })); out.legado = ver('fz-movc3');
+        // borrado acá no vuelve; corrige y después anula en el mismo viaje; inválidos
+        await g.store.remove('expenses', 'fz-movc3'); await manda(corr('fz-movc3', 2, {})); out.borrado = ver('fz-movc3');
+        await manda({ ...base, id: 'fz-movc4' }, corr('fz-movc4', 1, { monto: '5.00' }), { v: 1, origen: 'finanzas', evento: 'anula', id: 'fz-movc4-r2', gasto: 'fz-movc4', rev: 2 }, corr('fz-movc4', 3, {})); out.anulado = ver('fz-movc4');
+        out.malos = [corr('fz-movc1', 0, {}), corr('gr-abc123', 1, { id: 'fz-x-r1' }), corr('fz-movc1', 5, { monto: '-1' })].map(e => g.fzEntrante(e, e.id));
+        // combustible: actualiza el pendiente, y si ya lo completaste no lo trae de vuelta
+        const nafta = { tipo: 'combustible', combustible: 'GNC', categoria_vehiculo: undefined };
+        await manda({ ...base, ...nafta, id: 'fz-movn1' }, corr('fz-movn1', 1, { ...nafta, monto: '700.00' }), corr('fz-movn2', 1, nafta));
+        out.compl = g.fzStatus().compl.map(c => [c.id, c.monto, c.combustible]);
+        // patente: mover la fecha del pago rehace el vencimiento que había adelantado
+        const prox = () => g.state.settings.recurrentes.patente.proximo, pat = { categoria: 'Patente', categoria_vehiculo: 'TRAMITES', recurrente: 'patente' };
+        await g.store.saveSettings({ recurrentes: { patente: { tipo: 'patente', modo: 'manual', proximo: '2026-12-10', mesesSugeridos: 2, activo: true } } });
+        await manda({ ...base, ...pat, id: 'fz-movp1', fecha: '2026-12-09', periodo: '2026-12' }); out.pat = [prox()];
+        await manda(corr('fz-movp1', 1, { ...pat, fecha: '2027-03-01', periodo: '2027-03' })); out.pat.push(prox(), de('fz-movp1').periodo);
+        await manda(corr('fz-movp1', 2, { ...pat, fecha: '2026-10-01', periodo: '2026-10' })); out.pat.push(prox());
+        return out;
+      });
+      eq(r.todo, ['2026-11-22', 1500.5, 'Efectivo', 'OTROS', 'Lavadero', 'Lavado', null], 'sin ediciones acá, la corrección entra entera');
+      eq(r.vieja, r.todo, 'una revisión vieja, repetida o el alta repetida no cambian nada');
+      eq(r.editado, ['2026-11-20', 2000, 'Visa', 'PREVENTIVO', 'Aceite', 'Service', 250000, 'Taller', ['aceite']], 'conserva odómetro, tipo, lugar y contadores cargados acá');
+      eq(r.legado, ['2026-11-20', 3000, 'Visa', 'OTROS', 'Autopista', 'Peaje', null], 'anterior a fz: corrige la plata y conserva el resto');
+      eq([r.borrado, r.anulado], [null, null], 'lo borrado o anulado no vuelve con una corrección');
+      eq(r.malos, [null, null, null], 'correcciones inválidas se descartan');
+      eq(r.compl, [['fz-movn1', 700, 'GNC']], 'el combustible pendiente toma el monto corregido');
+      eq(r.pat, ['2027-02-10', '2027-05-01', '2027-03', '2026-12-10'], 'el vencimiento de la patente sigue a la fecha corregida');
+      eq(errors, [], 'errores de consola');
+      await ctx.close();
+    });
+
     await test('importar recorta los textos a lo que aceptan las reglas de Firestore', async () => {
       const { ctx, page, errors } = await openDemo(browser, base);
       const r = await page.evaluate(() => {

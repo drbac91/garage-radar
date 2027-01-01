@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- T4.3: CSP. El hash es del script principal (type=module) de abajo: si cambia el script, correr `python3 tasks/csp-hash.py` (el smoke avisa). Para volver atrás, borrar esta línea. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-SRJIBLwxsIay/ED7NwFozwJyi9vIHu2tYc7oH+8JZu0=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://api.argentinadatos.com https://api.open-meteo.com https://*.workers.dev; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-shSSQXVIDCImXfsPdY20Lophq+ZlcPyFJhjXAN9q/0Y=' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://api.argentinadatos.com https://api.open-meteo.com https://*.workers.dev; frame-src https://garage-radar-4ac64.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#eef4f8" media="(prefers-color-scheme:light)">
@@ -804,8 +804,8 @@ function recProximo(r, pago) {
   return next <= pago ? addMonths(pago, m) : next;
 }
 // Un pago cargado en Finanzas adelanta el vencimiento, como si se pagara desde acá. Uno hecho más de 30 días antes es de otra cuota.
-function recAdelanta(e) {
-  const r = e.recurrenteId && recById(e.recurrenteId), pago = datePart(e.fecha);
+function recAdelanta(e, r = e.recurrenteId && recById(e.recurrenteId)) {
+  const pago = datePart(e.fecha);
   return r && r.modo === 'manual' && isValidDate(r.proximo) && dayDiff(pago, datePart(r.proximo)) <= 30 ? recProximo(r, pago) : null;
 }
 // Si se anula ese pago vuelve la fecha de antes (`vencia`), salvo que otro pago o vos la hayan movido después.
@@ -1203,8 +1203,8 @@ async function refreshIpc(fetchFn = fetch) {
 /* ===================== ENVÍO A FINANZAS (F2) ===========================
    Cada gasto/carga NUEVO con cuenta se cifra (AES-256-GCM, formato de Finanzas: tasks/etapa-garage-f0.md) y se manda al buzón.
    La vinculación (dirección + código FG1.<clave>.<token>) y la cola viven en ESTE dispositivo (localStorage), no en Firestore.
-   shortcut: localStorage guarda la clave y el token en claro; lo peor que logra quien los robe es mandar eventos falsos,
-   nunca leer. Endurecer (IndexedDB con clave no extraíble + CSP) con el hardening de seguridad. */
+   shortcut: localStorage guarda la clave y el token en claro; quien los robe puede mandar eventos falsos y también
+   leer y borrar lo que Finanzas dejó en la salida y todavía no se bajó (no el resto de Finanzas). Endurecer (IndexedDB con clave no extraíble + CSP) con el hardening de seguridad. */
 const FZ_LINK = 'gr_fz_link', FZ_OUT = 'gr_fz_outbox', FZ_BAD = 'gr_fz_rechazados';
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ventana privada: no persiste */ } };
@@ -1312,10 +1312,10 @@ async function flushOutbox(fetchFn = fetch) {
 /* ===================== LO QUE FINANZAS MANDA A GARAGE (B3) =====================
    GET /api/garage/salida → sobres «salida» (ids fz-…) cifrados con la misma K_garage. Se descifra, se valida y se GUARDA;
    recién entonces se borra del buzón (si se cae antes, reintenta y el id fz-… evita duplicar: el gasto se guarda con ese id).
-   Solo `crea` y `anula` de gastos: Finanzas hoy no emite otra cosa (sus ediciones no se reenvían). Un gasto de Finanzas se
-   guarda con id = su id (`fz-mov12`) y origen 'finanzas'. Un combustible no se guarda: le faltan odómetro y litros, que solo
+   `crea`, `corrige` y `anula` de gastos. Un gasto de Finanzas se guarda con id = su id (`fz-mov12`), origen 'finanzas' y, en
+   `fz`, lo último que dijo Finanzas: así una corrección distingue lo que editaste acá (se conserva) de lo que vino de allá. Un combustible no se guarda: le faltan odómetro y litros, que solo
    Garage sabe; queda en la lista «por completar» hasta que cargues esa carga a mano.
-   shortcut: sin reintento de lo que no descifra (queda en el buzón: suele ser una clave rotada); sin `corrige` desde Finanzas. */
+   shortcut: sin reintento de lo que no descifra (queda en el buzón: suele ser una clave rotada). */
 const FZ_COMPLETAR = 'gr_fz_completar';
 const FZ_CATS = { PREVENTIVO: ['PREVENTIVO', ''], REPARACION: ['REPARACION', ''], TRAMITES: ['TRAMITES', ''], OTROS: ['OTROS', ''],
   PEAJES: ['OTROS', 'Peajes'], ESTACIONAMIENTO: ['OTROS', 'Estacionamiento'], LAVADERO: ['OTROS', 'Lavadero'] };   // Garage no tiene esas tres categorías
@@ -1324,20 +1324,36 @@ async function descifrarSobre(k, sobre) {
   const claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deb64u(sobre.iv), additionalData: new TextEncoder().encode(`finanzas/v1|${sobre.tipo}|${sobre.id || ''}`) }, key, deb64u(sobre.datos));
   return JSON.parse(new TextDecoder().decode(claro));
 }
-// Devuelve el gasto a guardar, {completar} para un combustible, {anula: id} o null si el evento no es válido (se descarta).
+// Devuelve el gasto a guardar, {completar} para un combustible (los dos con `corrige: rev` si es una corrección), {anula: id} o null si el evento no es válido (se descarta).
 function fzEntrante(ev, sobreId) {
   if (!ev || ev.v !== 1 || ev.origen !== 'finanzas' || ev.id !== sobreId || !/^fz-[A-Za-z0-9_-]{3,61}$/.test(ev.id)) return null;
   if (ev.evento === 'anula') return /^fz-[A-Za-z0-9_-]{3,61}$/.test(ev.gasto || '') ? { anula: ev.gasto } : null;
-  if (ev.evento && ev.evento !== 'crea') return null;
+  const corrige = ev.evento === 'corrige', id = corrige ? ev.gasto : ev.id, rev = corrige ? ev.rev : 0;
+  if (corrige ? !(/^fz-[A-Za-z0-9_-]{3,61}$/.test(id || '') && Number.isInteger(rev) && rev >= 1) : ev.evento && ev.evento !== 'crea') return null;
   const monto = Number(String(ev.monto).replace(',', '.')), fecha = String(ev.fecha || '');
   if (!(monto > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return null;
-  if (ev.tipo === 'combustible') return { completar: { id: ev.id, fecha, monto, cuenta: ev.cuenta || '', combustible: ev.combustible || '' } };
+  if (ev.tipo === 'combustible') return { corrige, completar: { id, fecha, monto, cuenta: ev.cuenta || '', combustible: ev.combustible || '', rev } };
   if (ev.tipo !== 'gasto' || !FZ_CATS[ev.categoria_vehiculo]) return null;
   const [cat, tipo] = FZ_CATS[ev.categoria_vehiculo];
   const rec = ev.recurrente && REC_TIPOS[ev.recurrente] && recById(ev.recurrente) && /^\d{4}-\d{2}$/.test(ev.periodo || '')
     ? { recurrenteId: ev.recurrente, periodo: ev.periodo, cubre: 1, clase: 'cuota' } : {};
-  return { doc: { id: ev.id, fecha: `${fecha}T12:00:00`, odometro: null, categoria: cat, cuenta: ev.cuenta || '', cuotas: Math.min(72, Math.max(1, Number(ev.cuotas) || 1)),
-    tipo: tipo || CATS[cat].short, descripcion: String(ev.descripcion || '').slice(0, 200), monto, local: '', grupoId: null, origen: 'finanzas', ...rec } };
+  const suyo = { categoria: cat, tipo: tipo || CATS[cat].short, descripcion: String(ev.descripcion || '').slice(0, 200).trim() };
+  return { corrige, doc: { id, fecha: `${fecha}T12:00:00`, odometro: null, cuenta: ev.cuenta || '', cuotas: Math.min(72, Math.max(1, Number(ev.cuotas) || 1)),
+    ...suyo, monto, local: '', grupoId: null, origen: 'finanzas', ...rec, fz: { rev, ...suyo, ...(rec.periodo ? { periodo: rec.periodo } : {}) } } };
+}
+// Corrección de un gasto que ya está. Fecha, monto, cuenta y cuotas mandan desde Finanzas; categoría y tipo, descripción y período,
+// solo si no los tocaste acá; lo demás (odómetro, lugar, contadores) no se toca. Si se movió la fecha de un pago de patente, rehace su vencimiento.
+// shortcut: los gastos anteriores a `fz` no dicen qué editaste: en su primera corrección se conservan categoría, tipo, descripción y período.
+function fzCorregir(viejo, n) {
+  const sinTocar = (...ks) => viejo.fz && ks.every(k => viejo[k] === viejo.fz[k]), misma = datePart(viejo.fecha) === datePart(n.fecha);
+  const toma = (...ks) => sinTocar(...ks) ? Object.fromEntries(ks.map(k => [k, n[k]])) : {};
+  const doc = { ...viejo, fecha: misma ? viejo.fecha : n.fecha, monto: n.monto, cuenta: n.cuenta, cuotas: n.cuotas,
+    ...toma('categoria', 'tipo'), ...toma('descripcion'), ...(n.periodo ? toma('periodo') : {}), fz: n.fz };
+  const antes = misma ? null : recVuelve(viejo);
+  if (!antes) return { doc };
+  const proximo = recAdelanta(doc, { ...recById(doc.recurrenteId), proximo: antes });
+  if (!proximo) delete doc.vencia;
+  return { doc, proximo: proximo || antes };
 }
 let fzPulling = false, fzResumen = '';
 async function fzPull(fetchFn = fetch) {
@@ -1357,7 +1373,13 @@ async function fzPull(fetchFn = fetch) {
       const x = fzEntrante(ev, sobre.id);
       const confirmado = hacer => new Promise((ok, mal) => hacer(si => si ? ok() : mal()));
       try {   // se espera al servidor: si rechaza, el sobre queda en el buzón y se corta (una anulación posterior no puede adelantarse)
-        if (x && x.doc && !state.expenses.some(e => e.id === x.doc.id)) {
+        const viejo = x && x.doc && state.expenses.find(e => e.id === x.doc.id && e.origen === 'finanzas');
+        if (viejo && x.corrige && x.doc.fz.rev > (viejo.fz?.rev || 0)) {   // si no está, lo borraste acá: no vuelve
+          const { doc, proximo } = fzCorregir(viejo, x.doc);
+          if (proximo) await store.saveSettings({ recurrentes: { [doc.recurrenteId]: { proximo } } });
+          await confirmado(fin => store.save('expenses', doc, fin));
+        }
+        if (x && x.doc && !x.corrige && !state.expenses.some(e => e.id === x.doc.id)) {
           const next = recAdelanta(x.doc); if (next) x.doc.vencia = datePart(recById(x.doc.recurrenteId).proximo);
           await confirmado(fin => store.save('expenses', x.doc, fin));
           if (next) await store.saveSettings({ recurrentes: { [x.doc.recurrenteId]: { proximo: next } } });
@@ -1369,7 +1391,10 @@ async function fzPull(fetchFn = fetch) {
         }
       } catch (e) { fzResumen = 'No se pudo guardar un gasto que mandó Finanzas: queda en el buzón y se reintenta.'; return; }
       if (x) cuenta.guardados++; else cuenta.descartados++;
-      if (x && x.completar) lsSet(FZ_COMPLETAR, [...lsGet(FZ_COMPLETAR, []).filter(c => c.id !== x.completar.id), x.completar].slice(-100));
+      if (x && x.completar) {
+        const lista = lsGet(FZ_COMPLETAR, []), hay = lista.find(c => c.id === x.completar.id);
+        if (x.corrige ? hay && x.completar.rev > (hay.rev || 0) : !hay) lsSet(FZ_COMPLETAR, [...lista.filter(c => c !== hay), x.completar].slice(-100));   // corregir algo que ya completaste no lo trae de vuelta
+      }
       if (x && x.anula) lsSet(FZ_COMPLETAR, lsGet(FZ_COMPLETAR, []).filter(c => c.id !== x.anula));
       const d = await fetchFn(link.url + '/api/garage/salida/' + encodeURIComponent(sobre.id), { method: 'DELETE', headers: h }).catch(() => null);
       if (!d || !d.ok) break;
@@ -3120,6 +3145,7 @@ function openExpenseModal(existing, ctx = null) {
       grupoId: existing?.grupoId || null, origen: existing?.origen || 'manual',
       ...((link || existing?.vencimientoId) ? { vencimientoId: link ? link.id : existing.vencimientoId } : {}),   // qué alerta originó el gasto
       ...(noReinicia.length || existing?.noReinicia ? { noReinicia } : {}),
+      ...(existing?.fz ? { fz: existing.fz } : {}),   // para que una corrección de Finanzas sepa qué editaste
       ...(existing?.vencia ? { vencia: existing.vencia } : {}),   // editarlo no pierde la fecha a la que vuelve si se anula
       ...recF
     };
